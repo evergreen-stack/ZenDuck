@@ -23,6 +23,11 @@ La liste par défaut est embarquée dans `assets/blocklist.txt` (un domaine par 
 - variable d'environnement `SERVO_NAV_BLOCKLIST` (chemin d'un fichier), ou
 - `$XDG_CONFIG_HOME/servo-nav/blocklist.txt` (ou `~/.config/servo-nav/blocklist.txt`).
 
+## Aperçu de l'interface
+
+Maquette de l'UI (barre d'onglets, barre d'adresse, menu ☰) : [docs/ui-mockup.svg](docs/ui-mockup.svg),
+ovrable dans n'importe quel navigateur.
+
 ## Compilation
 
 Le crate `servo` est un moteur complet : la première compilation est longue et peut
