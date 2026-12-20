@@ -21,9 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # servo's dependency tree (SpiderMonkey, webrender, aws-lc) needs a C
-      # toolchain, cmake and python to build.
-      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake python3 pkg-config
+      # servo's dependency tree (SpiderMonkey, webrender, fontconfig-sys,
+      # alsa-sys, aws-lc) needs a C/C++ toolchain, cmake, python and system libs.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y
+          build-essential cmake python3 pkg-config m4
+          libfontconfig-dev libfreetype-dev libasound2-dev
+          libxkbcommon-dev libdbus-1-dev libgl1-mesa-dev libglib2.0-dev
+          libx11-dev libxcb1-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
