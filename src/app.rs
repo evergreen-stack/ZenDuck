@@ -70,7 +70,7 @@ pub struct AppState {
     pub window: Window,
     pub servo: Servo,
     pub rendering_context: Rc<WindowRenderingContext>,
-    pub egui: EguiGlow,
+    pub egui: RefCell<EguiGlow>,
     pub tabs: RefCell<Vec<Tab>>,
     pub active: RefCell<usize>,
     pub chrome_height: RefCell<f32>,
@@ -239,7 +239,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 window,
                 servo,
                 rendering_context,
-                egui,
+                egui: RefCell::new(egui),
                 tabs: RefCell::new(Vec::new()),
                 active: RefCell::new(0),
                 chrome_height: RefCell::new(64.0),
@@ -267,7 +267,10 @@ impl ApplicationHandler<WakerEvent> for App {
         let Self::Running(state) = self else {
             return;
         };
-        let response = state.egui.on_window_event(&state.window, &event);
+        let response = state
+            .egui
+            .borrow_mut()
+            .on_window_event(&state.window, &event);
         state.servo.spin_event_loop();
 
         match event {
@@ -280,11 +283,14 @@ impl ApplicationHandler<WakerEvent> for App {
                         tab.webview.paint();
                     }
                 }
-                state.egui.run(&state.window, |ui| {
-                    let chrome = ui::chrome(state, ui);
-                    *state.chrome_height.borrow_mut() = chrome;
-                });
-                state.egui.paint(&state.window);
+                {
+                    let mut egui = state.egui.borrow_mut();
+                    egui.run(&state.window, |ui| {
+                        let chrome = ui::chrome(state, ui);
+                        *state.chrome_height.borrow_mut() = chrome;
+                    });
+                    egui.paint(&state.window);
+                }
                 state.rendering_context.present();
                 let active = *state.active.borrow();
                 if let Some(tab) = state.tabs.borrow().get(active) {
@@ -387,7 +393,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
-                if !response.consumed && !state.egui.egui_ctx.egui_wants_keyboard_input() =>
+                if !response.consumed
+                    && !state.egui.borrow().egui_ctx.egui_wants_keyboard_input() =>
             {
                 let Some((key, code)) = to_servo_key(&event.logical_key, &event.physical_key)
                 else {
