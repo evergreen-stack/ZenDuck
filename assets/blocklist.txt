@@ -1,0 +1,34 @@
+# servo-nav default blocklist (hosts-style, one domain per line)
+# Extend it via $SERVO_NAV_BLOCKLIST or ~/.config/servo-nav/blocklist.txt
+
+doubleclick.net
+googlesyndication.com
+google-analytics.com
+googletagmanager.com
+adservice.google.com
+facebook.net
+connect.facebook.net
+amazon-adsystem.com
+ads.yahoo.com
+advertising.com
+pubmatic.com
+rubiconproject.com
+openx.net
+criteo.com
+criteo.net
+outbrain.com
+taboola.com
+scorecardresearch.com
+quantserve.com
+hotjar.com
+mixpanel.com
+segment.io
+adsymptotic.com
+zedo.com
+adnxs.com
+bluekai.com
+casalemedia.com
+exelator.com
+liadm.com
+3lift.com
+appnexus.com
