@@ -5,16 +5,19 @@ use egui_glow::EguiGlow;
 use euclid::Scale;
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
-    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey, Servo,
-    ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
-    WindowRenderingContext,
+    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
+    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta,
+    WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key as WinitKey, KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{
+    Key as WinitKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WinitNamedKey, PhysicalKey,
+};
+use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
 
 use crate::adblock::{AdBlockDelegate, AdBlockList};
@@ -264,7 +267,7 @@ impl ApplicationHandler<WakerEvent> for App {
         let Self::Running(state) = self else {
             return;
         };
-        let response = state.egui.egui_winit.on_event(&event);
+        let response = state.egui.on_window_event(&state.window, &event);
         state.servo.spin_event_loop();
 
         match event {
@@ -277,8 +280,8 @@ impl ApplicationHandler<WakerEvent> for App {
                         tab.webview.paint();
                     }
                 }
-                state.egui.run(&state.window, |ctx| {
-                    let chrome = ui::chrome(state, ctx);
+                state.egui.run(&state.window, |ui| {
+                    let chrome = ui::chrome(state, ui);
                     *state.chrome_height.borrow_mut() = chrome;
                 });
                 state.egui.paint(&state.window);
@@ -304,10 +307,10 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.window.request_redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                *state.modifiers.borrow_mut() = modifiers;
+                *state.modifiers.borrow_mut() = modifiers.state();
             }
             WindowEvent::MouseWheel { delta, .. } if !response.consumed => {
-                let Some(position) = *state.last_cursor.borrow() else {
+                let Some((cursor_x, cursor_y)) = *state.last_cursor.borrow() else {
                     return;
                 };
                 let (delta_x, delta_y, mode) = match delta {
@@ -317,7 +320,7 @@ impl ApplicationHandler<WakerEvent> for App {
                     MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
                 };
                 let chrome = *state.chrome_height.borrow();
-                let point = DevicePoint::new(position.0, position.1 - chrome as f64);
+                let point = DevicePoint::new(cursor_x as f32, (cursor_y - chrome as f64) as f32);
                 let active = *state.active.borrow();
                 if let Some(tab) = state.tabs.borrow().get(active) {
                     tab.webview
@@ -334,12 +337,13 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } if !response.consumed => {
-                *state.last_cursor.borrow_mut() = (position.x, position.y);
+                *state.last_cursor.borrow_mut() = Some((position.x, position.y));
                 let chrome = *state.chrome_height.borrow();
                 if position.y < chrome as f64 {
                     return;
                 }
-                let point = DevicePoint::new(position.x, position.y - chrome as f64);
+                let point =
+                    DevicePoint::new(position.x as f32, (position.y - chrome as f64) as f32);
                 let active = *state.active.borrow();
                 if let Some(tab) = state.tabs.borrow().get(active) {
                     tab.webview
@@ -353,14 +357,14 @@ impl ApplicationHandler<WakerEvent> for App {
                 button,
                 ..
             } if !response.consumed => {
-                let Some(position) = *state.last_cursor.borrow() else {
+                let Some((cursor_x, cursor_y)) = *state.last_cursor.borrow() else {
                     return;
                 };
                 let chrome = *state.chrome_height.borrow();
-                if position.1 < chrome as f64 {
+                if cursor_y < chrome as f64 {
                     return;
                 }
-                let point = DevicePoint::new(position.0, position.1 - chrome as f64);
+                let point = DevicePoint::new(cursor_x as f32, (cursor_y - chrome as f64) as f32);
                 let button = match button {
                     WinitMouseButton::Left => MouseButton::Primary,
                     WinitMouseButton::Right => MouseButton::Secondary,
@@ -394,10 +398,10 @@ impl ApplicationHandler<WakerEvent> for App {
                     ElementState::Released => KeyState::Up,
                 };
                 let location = match event.location {
-                    winit::keyboard::Location::Standard => Location::Standard,
-                    winit::keyboard::Location::Left => Location::Left,
-                    winit::keyboard::Location::Right => Location::Right,
-                    winit::keyboard::Location::Numpad => Location::Numpad,
+                    KeyLocation::Standard => Location::Standard,
+                    KeyLocation::Left => Location::Left,
+                    KeyLocation::Right => Location::Right,
+                    KeyLocation::Numpad => Location::Numpad,
                 };
                 let active = *state.active.borrow();
                 if let Some(tab) = state.tabs.borrow().get(active) {
@@ -421,17 +425,17 @@ impl ApplicationHandler<WakerEvent> for App {
 
 fn to_servo_modifiers(modifiers: &ModifiersState) -> Modifiers {
     let mut result = Modifiers::default();
-    if modifiers.shift() {
+    if modifiers.shift_key() {
         result |= Modifiers::SHIFT;
     }
-    if modifiers.control() {
+    if modifiers.control_key() {
         result |= Modifiers::CONTROL;
     }
-    if modifiers.alt() {
+    if modifiers.alt_key() {
         result |= Modifiers::ALT;
     }
     if modifiers.super_key() {
-        result |= Modifiers::SUPER;
+        result |= Modifiers::META;
     }
     result
 }
@@ -459,23 +463,22 @@ fn to_servo_key(key: &WinitKey, physical: &PhysicalKey) -> Option<(Key, Code)> {
     };
     let key = match key {
         WinitKey::Named(named) => match named {
-            NamedKey::Enter => Key::Named(servo::NamedKey::Enter),
-            NamedKey::Backspace => Key::Named(servo::NamedKey::Backspace),
-            NamedKey::Tab => Key::Named(servo::NamedKey::Tab),
-            NamedKey::Escape => Key::Named(servo::NamedKey::Escape),
-            NamedKey::Space => Key::Named(servo::NamedKey::Space),
-            NamedKey::Delete => Key::Named(servo::NamedKey::Delete),
-            NamedKey::Home => Key::Named(servo::NamedKey::Home),
-            NamedKey::End => Key::Named(servo::NamedKey::End),
-            NamedKey::PageUp => Key::Named(servo::NamedKey::PageUp),
-            NamedKey::PageDown => Key::Named(servo::NamedKey::PageDown),
-            NamedKey::ArrowLeft => Key::Named(servo::NamedKey::ArrowLeft),
-            NamedKey::ArrowRight => Key::Named(servo::NamedKey::ArrowRight),
-            NamedKey::ArrowUp => Key::Named(servo::NamedKey::ArrowUp),
-            NamedKey::ArrowDown => Key::Named(servo::NamedKey::ArrowDown),
+            WinitNamedKey::Enter => Key::Named(NamedKey::Enter),
+            WinitNamedKey::Backspace => Key::Named(NamedKey::Backspace),
+            WinitNamedKey::Tab => Key::Named(NamedKey::Tab),
+            WinitNamedKey::Escape => Key::Named(NamedKey::Escape),
+            WinitNamedKey::Delete => Key::Named(NamedKey::Delete),
+            WinitNamedKey::Home => Key::Named(NamedKey::Home),
+            WinitNamedKey::End => Key::Named(NamedKey::End),
+            WinitNamedKey::PageUp => Key::Named(NamedKey::PageUp),
+            WinitNamedKey::PageDown => Key::Named(NamedKey::PageDown),
+            WinitNamedKey::ArrowLeft => Key::Named(NamedKey::ArrowLeft),
+            WinitNamedKey::ArrowRight => Key::Named(NamedKey::ArrowRight),
+            WinitNamedKey::ArrowUp => Key::Named(NamedKey::ArrowUp),
+            WinitNamedKey::ArrowDown => Key::Named(NamedKey::ArrowDown),
             _ => return None,
         },
-        WinitKey::Character(c) => Key::Character(c.clone()),
+        WinitKey::Character(c) => Key::Character(c.to_string()),
         _ => return None,
     };
     Some((key, code))

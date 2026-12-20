@@ -9,7 +9,7 @@ description = "Lightweight browser with a Firefox-ESR-like navigation UI on the 
 servo = "0.9"
 winit = "0.30"
 egui = "0.38"
-egui_glow = "0.38"
+egui_glow = { version = "0.38", features = ["winit"] }
 euclid = "0.22"
 http = "1"
 rustls = { version = "0.23", features = ["aws_lc_rs"] }
