@@ -387,7 +387,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
-                if !response.consumed && !state.egui.egui_ctx.wants_keyboard_input() =>
+                if !response.consumed && !state.egui.egui_ctx.egui_wants_keyboard_input() =>
             {
                 let Some((key, code)) = to_servo_key(&event.logical_key, &event.physical_key)
                 else {
