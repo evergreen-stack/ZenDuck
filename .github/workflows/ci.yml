@@ -37,3 +37,28 @@ jobs:
         env:
           # First build of the servo crate is very long; give it room.
           CARGO_BUILD_JOBS: 8
+
+  build-release:
+    name: build release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          build-essential cmake python3 pkg-config m4
+          libfontconfig-dev libfreetype-dev libasound2-dev
+          libxkbcommon-dev libdbus-1-dev libgl1-mesa-dev libglib2.0-dev
+          libx11-dev libxcb1-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the release binary
+        run: cargo build --release
+        env:
+          CARGO_BUILD_JOBS: 4
+      - name: Upload the release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: servo-nav-linux-x86_64
+          path: target/release/servo-nav
+          retention-days: 30
