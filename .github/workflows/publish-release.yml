@@ -1,0 +1,34 @@
+name: Publish release
+
+on:
+  push:
+    branches:
+      - publish-release
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish v0.1.0 with RPM artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download RPM artifact from successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: servo-nav-rpm
+          run-id: 50774739619
+          path: dist
+
+      - name: Create/update GitHub Release v0.1.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          release_name: servo-nav v0.1.0
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: dist/*.rpm
