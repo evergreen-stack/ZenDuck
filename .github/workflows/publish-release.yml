@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - publish-release
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
@@ -21,8 +25,13 @@ jobs:
           name: servo-nav-rpm
           run-id: 50774739619
           path: dist
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: List downloaded RPM
+        run: ls -la dist/
 
       - name: Create/update GitHub Release v0.1.0
+        if: github.ref == 'refs/heads/publish-release'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.0
