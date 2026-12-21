@@ -27,7 +27,8 @@ jobs:
           wayland-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel libdrm-devel glib2-devel
           pango-devel atk-devel gdk-pixbuf2-devel libsoup3-devel sqlite-devel libxslt-devel openssl-devel libunwind-devel
           libX11-devel libxcb-devel libXcursor-devel libXi-devel libXrandr-devel libXScrnSaver-devel
-          clang llvm curl ca-certificates
+          clang llvm curl ca-certificates m4 perl nasm zlib-devel libffi-devel
+          expat-devel gperf libtool libjpeg-turbo-devel ncurses-devel
 
       - name: Install Rust (stable)
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable

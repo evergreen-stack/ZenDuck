@@ -17,6 +17,8 @@ network-level ad blocking (no extensions required).
 %autosetup
 
 %build
+export RUSTFLAGS="-Copt-level=2 -Cdebuginfo=0 -Ccodegen-units=16"
+export CARGO_BUILD_JOBS=4
 cargo build --release --locked
 
 %install
