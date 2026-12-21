@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - publish-release
-  pull_request:
-    branches:
-      - main
 
 permissions:
   contents: write
@@ -19,16 +16,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download RPM artifact from successful build
-        uses: actions/download-artifact@v4
-        with:
-          name: servo-nav-rpm
-          run-id: 50774739619
-          path: dist
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
 
-      - name: List downloaded RPM
-        run: ls -la dist/
+      - name: Download RPM artifact from successful build via GitHub API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          resp=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/50774739619/artifacts")
+          id=$(printf '%s' "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(a["id"] for a in d.get("artifacts", []) if a.get("name") == "servo-nav-rpm"))')
+          echo "artifact id: $id"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o rpm.zip \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip"
+          mkdir -p dist
+          unzip -o rpm.zip -d dist
+          ls -la dist/
 
       - name: Create/update GitHub Release v0.1.0
         if: github.ref == 'refs/heads/publish-release'
