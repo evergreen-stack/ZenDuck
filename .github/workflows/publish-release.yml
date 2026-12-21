@@ -1,0 +1,47 @@
+name: Publish release
+
+on:
+  push:
+    branches:
+      - publish-release
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish v0.1.0 with RPM artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
+
+      - name: Download RPM artifact from successful build via GitHub API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          resp=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/50774739619/artifacts")
+          id=$(printf '%s' "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(next(a["id"] for a in d.get("artifacts", []) if a.get("name") == "servo-nav-rpm"))')
+          echo "artifact id: $id"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o rpm.zip \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip"
+          mkdir -p dist
+          unzip -o rpm.zip -d dist
+          ls -la dist/
+
+      - name: Create/update GitHub Release v0.1.0
+        if: github.ref == 'refs/heads/publish-release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          release_name: servo-nav v0.1.0
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: dist/*.rpm

@@ -2,6 +2,8 @@ name: Release RPM
 
 on:
   push:
+    branches:
+      - vibe/compile-release
     tags:
       - "v*"
   workflow_dispatch:
@@ -12,16 +14,21 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:40
     steps:
+      - name: Install git for checkout
+        run: dnf install -y git
+
       - uses: actions/checkout@v4
 
       - name: Install system build dependencies
         run: >
           dnf install -y --setopt=install_weak_deps=False
-          rpm-build rpmdevtools git gcc gcc-c++ make cmake python3 pkg-config
-          fontconfig-devel alsa-lib-devel libxkbcommon-devel dbus-devel
-          mesa-libGL-devel glib2-devel libX11-devel libxcb-devel
-          libXcursor-devel libXi-devel libXrandr-devel libXscrnsaver-devel
-          curl ca-certificates
+          rpm-build rpmdevtools git gcc gcc-c++ make cmake python3 python3-devel pkg-config
+          fontconfig-devel freetype-devel alsa-lib-devel libxkbcommon-devel libxkbcommon-x11-devel dbus-devel
+          wayland-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel libdrm-devel glib2-devel
+          pango-devel atk-devel gdk-pixbuf2-devel libsoup3-devel sqlite-devel libxslt-devel openssl-devel libunwind-devel
+          libX11-devel libxcb-devel libXcursor-devel libXi-devel libXrandr-devel libXScrnSaver-devel
+          clang llvm curl ca-certificates m4 perl nasm zlib-devel libffi-devel
+          expat-devel gperf libtool libjpeg-turbo-devel ncurses-devel
 
       - name: Install Rust (stable)
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
