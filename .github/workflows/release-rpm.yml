@@ -36,6 +36,8 @@ jobs:
       - name: Install Rust (stable)
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Prepare rpmbuild tree and source tarball
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
