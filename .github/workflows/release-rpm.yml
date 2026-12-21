@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:40
     steps:
+      - name: Install git for checkout
+        run: dnf install -y git
+
       - uses: actions/checkout@v4
 
       - name: Install system build dependencies
