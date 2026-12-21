@@ -1,5 +1,8 @@
 name: Release RPM
 
+permissions:
+  contents: write
+
 on:
   push:
     branches:
@@ -33,6 +36,8 @@ jobs:
       - name: Install Rust (stable)
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Prepare rpmbuild tree and source tarball
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -49,14 +54,26 @@ jobs:
       - name: Show built RPM
         run: ls -la "$HOME/rpmbuild/RPMS/x86_64/"
 
+      - name: Copy RPM to dist
+        run: |
+          mkdir -p dist
+          cp "$HOME"/rpmbuild/RPMS/x86_64/*.rpm dist/
+          ls -la dist/
+
       - uses: actions/upload-artifact@v4
         with:
           name: servo-nav-rpm
-          path: /root/rpmbuild/RPMS/x86_64/*.rpm
+          path: dist/*.rpm
           retention-days: 30
 
-      - name: Attach RPM to GitHub Release (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish RPM to GitHub Release v0.1.0
+        if: github.ref == 'refs/heads/vibe/compile-release' || startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: /root/rpmbuild/RPMS/x86_64/*.rpm
+          tag_name: v0.1.0
+          release_name: servo-nav v0.1.0
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: dist/*.rpm
