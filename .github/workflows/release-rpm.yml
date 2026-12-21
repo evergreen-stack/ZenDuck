@@ -52,10 +52,16 @@ jobs:
       - name: Show built RPM
         run: ls -la "$HOME/rpmbuild/RPMS/x86_64/"
 
+      - name: Copy RPM to dist
+        run: |
+          mkdir -p dist
+          cp "$HOME"/rpmbuild/RPMS/x86_64/*.rpm dist/
+          ls -la dist/
+
       - uses: actions/upload-artifact@v4
         with:
           name: servo-nav-rpm
-          path: /root/rpmbuild/RPMS/x86_64/*.rpm
+          path: dist/*.rpm
           retention-days: 30
 
       - name: Publish RPM to GitHub Release v0.1.0
@@ -68,4 +74,4 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-          files: /root/rpmbuild/RPMS/x86_64/*.rpm
+          files: dist/*.rpm
