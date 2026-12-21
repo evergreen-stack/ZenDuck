@@ -22,7 +22,7 @@ jobs:
           rpm-build rpmdevtools git gcc gcc-c++ make cmake python3 pkg-config
           fontconfig-devel alsa-lib-devel libxkbcommon-devel dbus-devel
           mesa-libGL-devel glib2-devel libX11-devel libxcb-devel
-          libXcursor-devel libXi-devel libXrandr-devel libXscrnsaver-devel
+          libXcursor-devel libXi-devel libXrandr-devel libXScrnSaver-devel
           curl ca-certificates
 
       - name: Install Rust (stable)
