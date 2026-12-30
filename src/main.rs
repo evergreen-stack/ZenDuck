@@ -54,7 +54,7 @@ fn parse_args() -> Options {
 
 /// Dossier où servo-nav range ses traces : `%LOCALAPPDATA%\servo-nav` sous
 /// Windows, `$XDG_STATE_HOME/servo-nav` ou `~/.local/state/servo-nav` ailleurs.
-fn state_dir() -> PathBuf {
+pub(crate) fn state_dir() -> PathBuf {
     if let Some(base) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(base).join("servo-nav");
     }

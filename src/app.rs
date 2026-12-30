@@ -475,8 +475,19 @@ impl ApplicationHandler<WakerEvent> for App {
             );
             let _ = rendering_context.make_current();
 
+            // Sans dossier de configuration, Servo range son stockage dans un
+            // dossier temporaire et n'arrive pas à ouvrir sa base : le stockage
+            // local des sites est alors perdu. On lui donne un vrai dossier.
+            let config_dir = crate::state_dir();
+            if let Err(error) = std::fs::create_dir_all(&config_dir) {
+                log::warn!("impossible de créer {} : {error}", config_dir.display());
+            }
             let servo = ServoBuilder::default()
                 .event_loop_waker(Box::new(waker.clone()))
+                .opts(servo::Opts {
+                    config_dir: Some(config_dir),
+                    ..Default::default()
+                })
                 .build();
             servo.setup_logging();
             let blocklist = AdBlockList::load();
