@@ -217,6 +217,10 @@ pub struct AppState {
     pub menu_open: Cell<bool>,
     title_shown: RefCell<String>,
     waker: Waker,
+    /// Nombre de trames réellement dessinées : sert à prouver dans le journal
+    /// que `RedrawRequested` arrive, et qu'on présente bien quelque chose.
+    frames: Cell<u64>,
+    demarrage: std::time::Instant,
 }
 
 impl AppState {
@@ -435,6 +439,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 menu_open: Cell::new(false),
                 title_shown: RefCell::new(String::new()),
                 waker: waker.clone(),
+                frames: Cell::new(0),
+                demarrage: std::time::Instant::now(),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -445,6 +451,18 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
+            // Aucune trame après une seconde : c'est que la fenêtre ne demande
+            // jamais à être redessinée. On le dit, et on le demande nous-mêmes.
+            if state.frames.get() == 0
+                && state.demarrage.elapsed().as_secs() >= 1
+                && state.demarrage.elapsed().as_secs() < 3
+            {
+                log::warn!(
+                    "aucun RedrawRequested depuis {:?} : demande explicite",
+                    state.demarrage.elapsed()
+                );
+                state.window.request_redraw();
+            }
             let en_cours = {
                 let tabs = state.tabs.borrow();
                 tabs.get(*state.active.borrow())
@@ -516,6 +534,16 @@ impl ApplicationHandler<WakerEvent> for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
+                let trame = state.frames.get();
+                state.frames.set(trame + 1);
+                if trame < 3 {
+                    log::info!(
+                        "trame {trame} : fenetre {:?}, barre {:.0}, page {:?}",
+                        state.window.inner_size(),
+                        *state.chrome_height.borrow(),
+                        state.content_size()
+                    );
+                }
                 {
                     let tabs = state.tabs.borrow();
                     let active = *state.active.borrow();
@@ -532,6 +560,9 @@ impl ApplicationHandler<WakerEvent> for App {
                     egui.paint(&state.window);
                 }
                 state.rendering_context.present();
+                if trame < 3 {
+                    log::info!("trame {trame} presentee");
+                }
                 let size = state.content_size();
                 {
                     let tabs = state.tabs.borrow();
