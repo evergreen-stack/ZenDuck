@@ -38,13 +38,24 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
+          # Clé stable : les runs successifs réutilisent le target/ compilé
+          # (SpiderMonkey et WebRender sont l'essentiel du temps de build).
+          shared-key: servo-nav-windows-msvc
           key: windows-msvc
+          # Une compilation de Servo dure des heures : si elle échoue à 80 %,
+          # le cache doit quand même être enregistré pour le run suivant.
+          cache-on-failure: true
+          # Le cache du registre évite de re-télécharger ~700 crates.
+          cache-all-crates: true
 
       - name: Compiler l'exécutable
         run: cargo build --release --locked
         env:
           # Le runner Windows a 4 cœurs et peu de RAM : on évite de saturer.
           CARGO_BUILD_JOBS: 4
+          # Pas de compilation incrémentale : elle gonfle le cache et ne sert
+          # à rien sur un runner jetable (rust-cache la désactive aussi).
+          CARGO_INCREMENTAL: 0
 
       - name: Vérifier le binaire
         shell: pwsh
