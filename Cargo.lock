@@ -6418,7 +6418,6 @@ dependencies = [
  "rustls",
  "servo",
  "url",
- "windows-sys 0.59.0",
  "winit",
 ]
 
