@@ -149,9 +149,10 @@ impl WebViewDelegate for TabDelegate {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
-        self.state
-            .loading
-            .set(matches!(status, LoadStatus::Started | LoadStatus::HeadParsed));
+        self.state.loading.set(matches!(
+            status,
+            LoadStatus::Started | LoadStatus::HeadParsed
+        ));
         self.touch();
     }
 

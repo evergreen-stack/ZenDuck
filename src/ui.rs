@@ -9,8 +9,8 @@
 use std::rc::Rc;
 
 use egui::{
-    Align, Align2, Color32, FontId, Frame, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, Ui, UiBuilder, pos2, vec2,
+    pos2, vec2, Align, Align2, Color32, FontId, Frame, Margin, Painter, Pos2, Rect, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder,
 };
 
 use crate::app::AppState;
@@ -332,10 +332,7 @@ fn nav_bar(
     }
 
     let menu_rect = Rect::from_center_size(pos2(nav.right() - 8.0 - BTN / 2.0, cy), vec2(BTN, BTN));
-    let field = Rect::from_min_max(
-        pos2(x, cy - 15.0),
-        pos2(menu_rect.left() - 8.0, cy + 15.0),
-    );
+    let field = Rect::from_min_max(pos2(x, cy - 15.0), pos2(menu_rect.left() - 8.0, cy + 15.0));
 
     let field_id = ui.scope_id().with("address");
     if state.focus_address.get() {
@@ -569,10 +566,7 @@ fn icon_reload(painter: &Painter, c: Pos2, s: f32, color: Color32) {
     let mut points = Vec::with_capacity(25);
     for i in 0..=24 {
         let angle = start + sweep * (i as f32 / 24.0);
-        points.push(pos2(
-            c.x + radius * angle.cos(),
-            c.y + radius * angle.sin(),
-        ));
+        points.push(pos2(c.x + radius * angle.cos(), c.y + radius * angle.sin()));
     }
     let stroke = Stroke::new(1.5, color);
     painter.add(Shape::line(points, stroke));
@@ -583,11 +577,7 @@ fn icon_reload(painter: &Painter, c: Pos2, s: f32, color: Color32) {
     let normal = vec2(tangent.y, -tangent.x);
     let head = tip - tangent * (s * 0.26);
     painter.add(Shape::convex_polygon(
-        vec![
-            tip,
-            head + normal * (s * 0.15),
-            head - normal * (s * 0.15),
-        ],
+        vec![tip, head + normal * (s * 0.15), head - normal * (s * 0.15)],
         color,
         Stroke::NONE,
     ));
@@ -597,10 +587,7 @@ fn icon_menu(painter: &Painter, c: Pos2, s: f32, color: Color32) {
     let stroke = Stroke::new(1.4, color);
     for offset in [-0.32_f32, 0.0, 0.32] {
         let y = c.y + s * offset;
-        painter.line_segment(
-            [pos2(c.x - s * 0.36, y), pos2(c.x + s * 0.36, y)],
-            stroke,
-        );
+        painter.line_segment([pos2(c.x - s * 0.36, y), pos2(c.x + s * 0.36, y)], stroke);
     }
 }
 
@@ -624,12 +611,6 @@ fn icon_close(painter: &Painter, c: Pos2, s: f32, color: Color32) {
 
 fn icon_plus(painter: &Painter, c: Pos2, s: f32, color: Color32) {
     let stroke = Stroke::new(1.4, color);
-    painter.line_segment(
-        [pos2(c.x - s * 0.6, c.y), pos2(c.x + s * 0.6, c.y)],
-        stroke,
-    );
-    painter.line_segment(
-        [pos2(c.x, c.y - s * 0.6), pos2(c.x, c.y + s * 0.6)],
-        stroke,
-    );
+    painter.line_segment([pos2(c.x - s * 0.6, c.y), pos2(c.x + s * 0.6, c.y)], stroke);
+    painter.line_segment([pos2(c.x, c.y - s * 0.6), pos2(c.x, c.y + s * 0.6)], stroke);
 }
