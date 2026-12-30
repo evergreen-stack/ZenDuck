@@ -104,6 +104,9 @@ pub struct TabState {
     pub title: RefCell<String>,
     pub url: RefCell<String>,
     pub loading: Cell<bool>,
+    /// Instant où le chargement en cours a commencé : sert à repérer un moteur
+    /// qui ne rend plus rien, pour le dire au lieu de laisser une page blanche.
+    pub debut_chargement: Cell<Option<std::time::Instant>>,
     pub can_back: Cell<bool>,
     pub can_forward: Cell<bool>,
 }
@@ -114,9 +117,20 @@ impl TabState {
             title: RefCell::new(String::new()),
             url: RefCell::new(url),
             loading: Cell::new(false),
+            debut_chargement: Cell::new(None),
             can_back: Cell::new(false),
             can_forward: Cell::new(false),
         })
+    }
+}
+
+impl TabState {
+    /// Durée du chargement en cours, si l'onglet charge encore.
+    pub fn attente(&self) -> Option<std::time::Duration> {
+        if !self.loading.get() {
+            return None;
+        }
+        self.debut_chargement.get().map(|debut| debut.elapsed())
     }
 }
 
@@ -149,10 +163,15 @@ impl WebViewDelegate for TabDelegate {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
-        self.state.loading.set(matches!(
-            status,
-            LoadStatus::Started | LoadStatus::HeadParsed
-        ));
+        let en_cours = matches!(status, LoadStatus::Started | LoadStatus::HeadParsed);
+        self.state.loading.set(en_cours);
+        if en_cours {
+            if self.state.debut_chargement.get().is_none() {
+                self.state.debut_chargement.set(Some(std::time::Instant::now()));
+            }
+        } else {
+            self.state.debut_chargement.set(None);
+        }
         self.touch();
     }
 
@@ -421,6 +440,20 @@ impl ApplicationHandler<WakerEvent> for App {
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
             state.new_tab(&start);
             *self = Self::Running(state);
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Self::Running(state) = self {
+            let en_cours = {
+                let tabs = state.tabs.borrow();
+                tabs.get(*state.active.borrow())
+                    .map(|tab| tab.state.loading.get())
+                    .unwrap_or(false)
+            };
+            if en_cours {
+                state.window.request_redraw();
+            }
         }
     }
 

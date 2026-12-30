@@ -59,6 +59,43 @@ pub enum UiAction {
 
 /// Point d'entrée : peint les deux rangées du chrome, applique les actions
 /// demandées et renvoie la hauteur occupée (en points).
+/// Un chargement qui n'en finit pas se dit au lieu de laisser une page blanche :
+/// au-delà de quinze secondes sans rien de rendu, une bande explique l'attente.
+fn banniere_attente(state: &Rc<AppState>, painter: &Painter, nav: Rect) {
+    let attente = {
+        let tabs = state.tabs.borrow();
+        tabs.get(*state.active.borrow())
+            .and_then(|tab| tab.state.attente())
+    };
+    let Some(attente) = attente else {
+        return;
+    };
+    if attente < std::time::Duration::from_secs(15) {
+        return;
+    }
+    let rect = Rect::from_min_size(
+        pos2(nav.left() + 8.0, nav.bottom() + 8.0),
+        vec2((nav.width() - 16.0).max(0.0), 24.0),
+    );
+    painter.rect_filled(rect, 5, Color32::from_rgb(0x2a, 0x14, 0x12));
+    painter.rect_stroke(
+        rect,
+        5,
+        Stroke::new(1.0, Color32::from_rgb(0x6b, 0x27, 0x1f)),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        pos2(rect.left() + 10.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        format!(
+            "Le moteur n'a rien rendu depuis {} s — la page ne répond pas",
+            attente.as_secs()
+        ),
+        FontId::proportional(11.5),
+        Color32::from_rgb(0xe8, 0xc8, 0xc4),
+    );
+}
+
 pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
     let scale = state.window.scale_factor() as f32;
     let rect = ui.max_rect();
@@ -82,6 +119,7 @@ pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
     window_controls(state, ui, &painter, strip);
     nav_bar(state, ui, &painter, nav, &mut actions);
     menu(state, ui, &painter, nav, &mut actions);
+    banniere_attente(state, &painter, nav);
 
     state.apply_actions(actions);
     CHROME_HEIGHT * scale
