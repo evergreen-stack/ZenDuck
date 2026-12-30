@@ -36,7 +36,7 @@ impl AdBlockList {
         if let Some(path) = user_blocklist_path() {
             match std::fs::read_to_string(&path) {
                 Ok(text) => list.merge(Self::parse(&text)),
-                Err(_) => tracing::debug!(?path, "no user blocklist found, using default"),
+                Err(_) => log::debug!("aucune liste utilisateur dans {path:?}, liste par défaut"),
             }
         }
         list
@@ -92,7 +92,7 @@ impl ServoDelegate for AdBlockDelegate {
         };
         if self.list.is_blocked(&url) {
             self.counter.set(self.counter.get().saturating_add(1));
-            tracing::debug!(%url, "blocked by adblock");
+            log::debug!("requête bloquée : {url}");
             let response = WebResourceResponse::new(url).status_code(StatusCode::FORBIDDEN);
             load.intercept(response).finish();
         }

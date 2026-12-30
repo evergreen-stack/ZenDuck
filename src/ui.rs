@@ -152,7 +152,7 @@ fn tab_strip(
 
         let tab = &tabs[i];
         let is_active = i == active;
-        let id = ui.id().with(("tab", i));
+        let id = ui.scope_id().with(("tab", i));
         let response = ui.interact(tab_rect, id, Sense::click());
         let hovered = response.hovered();
 
@@ -227,7 +227,7 @@ fn tab_strip(
 
     let plus_rect = Rect::from_min_size(pos2(x + 2.0, top), vec2(height, height));
     if plus_rect.right() < strip.right() - META_W {
-        let plus = ui.interact(plus_rect, ui.id().with("tab-new"), Sense::click());
+        let plus = ui.interact(plus_rect, ui.scope_id().with("tab-new"), Sense::click());
         if plus.hovered() {
             painter.rect_filled(plus_rect, RADIUS, SURFACE);
         }
@@ -302,7 +302,7 @@ fn nav_bar(
 
     let back = IconButton {
         rect: back_rect,
-        id: ui.id().with("back"),
+        id: ui.scope_id().with("back"),
         enabled: can_back,
         tooltip: "Précédent (Alt+←)",
         icon: icon_back,
@@ -312,7 +312,7 @@ fn nav_bar(
     }
     let forward = IconButton {
         rect: forward_rect,
-        id: ui.id().with("forward"),
+        id: ui.scope_id().with("forward"),
         enabled: can_forward,
         tooltip: "Suivant (Alt+→)",
         icon: icon_forward,
@@ -322,7 +322,7 @@ fn nav_bar(
     }
     let reload = IconButton {
         rect: reload_rect,
-        id: ui.id().with("reload"),
+        id: ui.scope_id().with("reload"),
         enabled: true,
         tooltip: "Recharger (Ctrl+R)",
         icon: icon_reload,
@@ -337,7 +337,7 @@ fn nav_bar(
         pos2(menu_rect.left() - 8.0, cy + 15.0),
     );
 
-    let field_id = ui.id().with("address");
+    let field_id = ui.scope_id().with("address");
     if state.focus_address.get() {
         ui.memory_mut(|memory| memory.request_focus(field_id));
         state.focus_address.set(false);
@@ -379,7 +379,7 @@ fn nav_bar(
                                 .text_color(if focused { TEXT } else { TEXT2 })
                                 .hint_text("Rechercher ou saisir une adresse")
                                 .desired_width(f32::INFINITY)
-                                .vertical_align(Align::Center),
+                                .align(Align::Center),
                         )
                     },
                 )
@@ -394,7 +394,7 @@ fn nav_bar(
     }
 
     let menu_open = state.menu_open.get();
-    let menu_response = ui.interact(menu_rect, ui.id().with("menu"), Sense::click());
+    let menu_response = ui.interact(menu_rect, ui.scope_id().with("menu"), Sense::click());
     if menu_open || menu_response.hovered() {
         painter.rect_filled(menu_rect, RADIUS, SURFACE);
     }
@@ -462,7 +462,7 @@ fn menu(state: &Rc<AppState>, ui: &Ui, painter: &Painter, nav: Rect, actions: &m
                 Stroke::new(1.0, LINE_SOFT),
             );
         }
-        let response = ui.interact(row, ui.id().with(("menu-item", i)), Sense::click());
+        let response = ui.interact(row, ui.scope_id().with(("menu-item", i)), Sense::click());
         if response.hovered() {
             painter.rect_filled(row, 5, HOVER);
         }

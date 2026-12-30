@@ -73,7 +73,7 @@ fn install_fonts(ctx: &egui::Context) {
         .insert(0, "IBM Plex Mono".to_owned());
     ctx.set_fonts(fonts);
 
-    ctx.style_mut(|style| {
+    ctx.all_styles_mut(|style| {
         style.visuals.selection.bg_fill = egui::Color32::from_rgb(0x2c, 0x2c, 0x33);
         style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
     });
@@ -92,7 +92,7 @@ impl EventLoopWaker for Waker {
 
     fn wake(&self) {
         if let Err(error) = self.0.send_event(WakerEvent) {
-            tracing::warn!(?error, "failed to wake event loop");
+            log::warn!("échec du réveil de la boucle d'événements : {error:?}");
         }
     }
 }
@@ -162,10 +162,10 @@ impl WebViewDelegate for TabDelegate {
     }
 
     fn notify_crashed(&self, _: WebView, reason: String, backtrace: Option<String>) {
-        tracing::error!(
-            %reason,
-            backtrace = backtrace.unwrap_or_default(),
-            "le moteur a signalé une panique de la vue"
+        log::error!(
+            "le moteur a signalé une panique de la vue : {reason}
+{}",
+            backtrace.unwrap_or_default()
         );
         self.touch();
     }
@@ -370,7 +370,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 .build();
             servo.setup_logging();
             let blocklist = AdBlockList::load();
-            tracing::info!(count = blocklist.len(), "adblock list loaded");
+            log::info!("liste de blocage chargée : {} domaines", blocklist.len());
             let blocked = Rc::new(Cell::new(0));
             servo.set_delegate(Rc::new(AdBlockDelegate {
                 list: blocklist,
