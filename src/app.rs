@@ -234,6 +234,10 @@ pub struct AppState {
     besoin: Cell<bool>,
     /// Une image neuve attend d'être dessinée (annoncée par le moteur).
     image_due: Rc<Cell<bool>>,
+    /// Dernière entrée reçue, pour mesurer le délai jusqu'à l'image.
+    derniere_entree: Cell<Option<std::time::Instant>>,
+    /// Date de la dernière image, pour mesurer la cadence.
+    derniere_image: Cell<Option<std::time::Instant>>,
 }
 
 impl AppState {
@@ -241,6 +245,11 @@ impl AppState {
     /// message de redessin demandé par winit reste au fond de la file, car le
     /// moteur réveille la boucle sans interruption. La boucle d'événements
     /// appelle donc `peindre` elle-même dès qu'une image est due.
+    /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
+    pub fn entree_recue(&self) {
+        self.derniere_entree.set(Some(std::time::Instant::now()));
+    }
+
     pub fn demander_redessin(&self) {
         self.besoin.set(true);
         self.window.request_redraw();
@@ -255,6 +264,21 @@ impl AppState {
         self.peinture.set(true);
         self.besoin.set(false);
         self.image_due.set(false);
+        let maintenant = std::time::Instant::now();
+        if let Some(entree) = self.derniere_entree.take() {
+            log::info!(
+                "image {:.0} ms après l'entrée",
+                maintenant.duration_since(entree).as_secs_f64() * 1000.0
+            );
+        }
+        if let Some(precedente) = self.derniere_image.replace(Some(maintenant)) {
+            static COMPTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = COMPTE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if n % 120 == 0 {
+                let ecart = maintenant.duration_since(precedente).as_secs_f64();
+                log::info!("cadence : {:.1} images/s", 1.0 / ecart.max(0.001));
+            }
+        }
         {
             let tabs = self.tabs.borrow();
             let active = *self.active.borrow();
@@ -536,6 +560,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 peinture: Cell::new(false),
                 besoin: Cell::new(false),
                 image_due: Rc::new(Cell::new(false)),
+                derniere_entree: Cell::new(None),
+                derniere_image: Cell::new(None),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -589,6 +615,14 @@ impl ApplicationHandler<WakerEvent> for App {
         // et le chrome ne réagissait qu'au prochain événement de Servo.
         if response.repaint {
             state.demander_redessin();
+        }
+        if matches!(
+            event,
+            WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+        ) {
+            state.entree_recue();
         }
         // Fenêtre sans décoration : les bords restent redimensionnables, et le
         // curseur l'annonce. Un appui près d'un bord lance le redimensionnement
