@@ -11,14 +11,14 @@ use servo::{
 };
 use url::Url;
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{
     Key as WinitKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WinitNamedKey, PhysicalKey,
 };
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use winit::window::Window;
+use winit::window::{CursorIcon, ResizeDirection, Window};
 
 use crate::adblock::{AdBlockDelegate, AdBlockList};
 use crate::ui::{self, UiAction};
@@ -356,7 +356,14 @@ impl ApplicationHandler<WakerEvent> for App {
         if let Self::Initial(waker) = self {
             let display_handle = event_loop.display_handle().expect("display handle");
             let window = event_loop
-                .create_window(Window::default_attributes().with_title("servo-nav"))
+                // Sans décoration : la rangée d'onglets porte le titre et les
+                // boutons réduire / agrandir / fermer, dessinés par l'interface.
+                .create_window(
+                    Window::default_attributes()
+                        .with_title("servo-nav")
+                        .with_decorations(false)
+                        .with_resizable(true),
+                )
                 .expect("window");
             let window_handle = window.window_handle().expect("window handle");
 
@@ -435,6 +442,32 @@ impl ApplicationHandler<WakerEvent> for App {
         if response.repaint {
             state.window.request_redraw();
         }
+        // Fenêtre sans décoration : les bords restent redimensionnables, et le
+        // curseur l'annonce. Un appui près d'un bord lance le redimensionnement
+        // au lieu d'aller au moteur.
+        match &event {
+            WindowEvent::CursorMoved { position, .. } => {
+                state.window.set_cursor(match resize_direction(&state.window, *position) {
+                    Some(direction) => CursorIcon::from(direction),
+                    None => CursorIcon::Default,
+                });
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: WinitMouseButton::Left,
+                ..
+            } => {
+                if let Some((x, y)) = *state.last_cursor.borrow() {
+                    let position = PhysicalPosition::new(x, y);
+                    if let Some(direction) = resize_direction(&state.window, position) {
+                        let _ = state.window.drag_resize_window(direction);
+                        return;
+                    }
+                }
+            }
+            _ => (),
+        }
+
         state.servo.spin_event_loop();
 
         match event {
@@ -657,4 +690,32 @@ fn to_servo_key(key: &WinitKey, physical: &PhysicalKey) -> Option<(Key, Code)> {
         _ => return None,
     };
     Some((key, code))
+}
+
+/// Bord de fenêtre sous le curseur, pour une fenêtre sans décoration.
+fn resize_direction(window: &Window, position: PhysicalPosition<f64>) -> Option<ResizeDirection> {
+    const BORDER: f64 = 6.0;
+    if window.is_maximized() {
+        return None;
+    }
+    let size = window.inner_size();
+    let (width, height) = (size.width as f64, size.height as f64);
+    if width == 0.0 || height == 0.0 {
+        return None;
+    }
+    let left = position.x <= BORDER;
+    let right = position.x >= width - BORDER;
+    let top = position.y <= BORDER;
+    let bottom = position.y >= height - BORDER;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(ResizeDirection::NorthWest),
+        (_, true, true, _) => Some(ResizeDirection::NorthEast),
+        (true, _, _, true) => Some(ResizeDirection::SouthWest),
+        (_, true, _, true) => Some(ResizeDirection::SouthEast),
+        (true, _, _, _) => Some(ResizeDirection::West),
+        (_, true, _, _) => Some(ResizeDirection::East),
+        (_, _, true, _) => Some(ResizeDirection::North),
+        (_, _, _, true) => Some(ResizeDirection::South),
+        _ => None,
+    }
 }

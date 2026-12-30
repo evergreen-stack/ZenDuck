@@ -25,6 +25,9 @@ const TAB_MIN_W: f32 = 112.0;
 const BTN: f32 = 30.0;
 const RADIUS: u8 = 7;
 const META_W: f32 = 168.0;
+/// Largeur d'un contrôle de fenêtre (réduire, agrandir, fermer), dans la
+/// rangée d'onglets puisque la fenêtre n'a plus de barre de titre.
+const CTRL_W: f32 = 44.0;
 const MENU_W: f32 = 218.0;
 const ROW_H: f32 = 30.0;
 
@@ -69,8 +72,14 @@ pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
     );
     painter.rect_filled(Rect::from_min_max(rect.min, nav.max), 0, BG);
 
+    // Les contrôles de fenêtre occupent la droite de la rangée d'onglets :
+    // la fenêtre est sans décoration, titre et boutons système intégrés.
+    let tabs_width = (strip.width() - 3.0 * CTRL_W).max(0.0);
+    let tabs_area = Rect::from_min_size(strip.min, vec2(tabs_width, TAB_H));
+
     shortcuts(state, ui, &mut actions);
-    tab_strip(state, ui, &painter, strip, &mut actions);
+    tab_strip(state, ui, &painter, tabs_area, &mut actions);
+    window_controls(state, ui, &painter, strip);
     nav_bar(state, ui, &painter, nav, &mut actions);
     menu(state, ui, &painter, nav, &mut actions);
 
@@ -243,6 +252,24 @@ fn tab_strip(
         plus.on_hover_text("Nouvel onglet (Ctrl+T)");
     }
 
+    // Zone vide de la rangée : glisser déplace la fenêtre, double-clic
+    // l'agrandit — le rôle de la barre de titre qui n'existe plus.
+    let drag_from = (x + 2.0 + height).max(strip.left());
+    let drag_rect = Rect::from_min_max(pos2(drag_from, strip.top()), strip.max);
+    if drag_rect.width() > 8.0 {
+        let drag = ui.interact(
+            drag_rect,
+            ui.scope_id().with("window-drag"),
+            Sense::click_and_drag(),
+        );
+        if drag.drag_started() {
+            let _ = state.window.drag_window();
+        }
+        if drag.double_clicked() {
+            state.window.set_maximized(!state.window.is_maximized());
+        }
+    }
+
     meta(state, painter, strip);
 }
 
@@ -261,6 +288,62 @@ fn meta(state: &Rc<AppState>, painter: &Painter, strip: Rect) {
         FontId::monospace(9.5),
         TEXT3,
     );
+}
+
+/// Réduire, agrandir/restaurer et fermer, dessinés dans la rangée d'onglets
+/// puisque la fenêtre n'a pas de barre de titre.
+fn window_controls(state: &Rc<AppState>, ui: &Ui, painter: &Painter, strip: Rect) {
+    let cell = vec2(CTRL_W, TAB_H);
+    let minimize_rect =
+        Rect::from_min_size(pos2(strip.right() - 3.0 * CTRL_W, strip.top()), cell);
+    let maximize_rect =
+        Rect::from_min_size(pos2(strip.right() - 2.0 * CTRL_W, strip.top()), cell);
+    let close_rect = Rect::from_min_size(pos2(strip.right() - CTRL_W, strip.top()), cell);
+
+    let minimize = ui.interact(minimize_rect, ui.scope_id().with("win-min"), Sense::click());
+    if minimize.hovered() {
+        painter.rect_filled(minimize_rect, 0, SURFACE);
+    }
+    icon_minimize(
+        painter,
+        minimize_rect.center(),
+        10.0,
+        if minimize.hovered() { TEXT } else { TEXT2 },
+    );
+    if minimize.clicked() {
+        state.window.set_minimized(true);
+    }
+    minimize.on_hover_text("Réduire");
+
+    let maximize = ui.interact(maximize_rect, ui.scope_id().with("win-max"), Sense::click());
+    if maximize.hovered() {
+        painter.rect_filled(maximize_rect, 0, SURFACE);
+    }
+    let tint = if maximize.hovered() { TEXT } else { TEXT2 };
+    if state.window.is_maximized() {
+        icon_restore(painter, maximize_rect.center(), 9.0, tint);
+    } else {
+        icon_maximize(painter, maximize_rect.center(), 9.0, tint);
+    }
+    if maximize.clicked() {
+        state.window.set_maximized(!state.window.is_maximized());
+    }
+    maximize.on_hover_text("Agrandir ou restaurer");
+
+    let close = ui.interact(close_rect, ui.scope_id().with("win-close"), Sense::click());
+    if close.hovered() {
+        painter.rect_filled(close_rect, 0, Color32::from_rgb(0xc4, 0x2b, 0x1c));
+    }
+    icon_close(
+        painter,
+        close_rect.center(),
+        10.0,
+        if close.hovered() { Color32::WHITE } else { TEXT2 },
+    );
+    if close.clicked() {
+        state.quit.set(true);
+    }
+    close.on_hover_text("Fermer");
 }
 
 fn nav_bar(
@@ -613,4 +696,28 @@ fn icon_plus(painter: &Painter, c: Pos2, s: f32, color: Color32) {
     let stroke = Stroke::new(1.4, color);
     painter.line_segment([pos2(c.x - s * 0.6, c.y), pos2(c.x + s * 0.6, c.y)], stroke);
     painter.line_segment([pos2(c.x, c.y - s * 0.6), pos2(c.x, c.y + s * 0.6)], stroke);
+}
+
+fn icon_minimize(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.1, color);
+    painter.line_segment([pos2(c.x - s * 0.5, c.y), pos2(c.x + s * 0.5, c.y)], stroke);
+}
+
+fn icon_maximize(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.1, color);
+    painter.rect_stroke(
+        Rect::from_center_size(c, vec2(s, s)),
+        1,
+        stroke,
+        StrokeKind::Inside,
+    );
+}
+
+fn icon_restore(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.1, color);
+    let back = Rect::from_center_size(c + vec2(s * 0.18, -s * 0.18), vec2(s * 0.8, s * 0.8));
+    let front = Rect::from_center_size(c - vec2(s * 0.18, -s * 0.18), vec2(s * 0.8, s * 0.8));
+    painter.rect_stroke(front, 1, stroke, StrokeKind::Inside);
+    painter.line_segment([back.left_top(), back.right_top()], stroke);
+    painter.line_segment([back.right_top(), back.right_bottom()], stroke);
 }

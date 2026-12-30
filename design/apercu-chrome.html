@@ -42,9 +42,14 @@
   .plus { width:28px; height:28px; border-radius:7px; display:grid; place-items:center; flex:none; color:var(--txt2); }
   .plus.survol { background:var(--surface); color:var(--txt); }
   .meta {
-    margin-left:auto; padding-right:4px; font-family:'IBM Plex Mono', monospace;
+    margin-left:auto; padding-right:10px; font-family:'IBM Plex Mono', monospace;
     font-size:9.5px; letter-spacing:.06em; color:var(--txt3); white-space:nowrap;
   }
+  /* contrôles de fenêtre, dans la rangée d'onglets (pas de barre de titre) */
+  .controles { display:flex; height:36px; flex:none; }
+  .cellule { width:44px; height:36px; display:grid; place-items:center; color:var(--txt2); }
+  .cellule.survol { background:var(--surface); color:var(--txt); }
+  .cellule.fermer.survol { background:#c42b1c; color:#fff; }
   /* ---- barre de navigation : 46 px ---- */
   .nav {
     height:46px; display:flex; align-items:center; gap:2px; padding:0 8px;
@@ -98,6 +103,7 @@
   <div class="barre-etat">
     <label><input type="checkbox" id="menu"> menu ouvert</label>
     <label><input type="checkbox" id="hover-menu"> survol du bouton menu</label>
+    <label><input type="checkbox" id="hover-close"> survol du bouton fermer</label>
     <label><input type="checkbox" id="focus"> adresse au focus</label>
     <label><input type="checkbox" id="charge"> chargement</label>
     <label><input type="checkbox" id="bloque"> requêtes bloquées</label>
@@ -119,6 +125,19 @@
         </g></svg>
       </div>
       <div class="meta" id="meta">SERVO 0.9</div>
+      <div class="controles">
+        <div class="cellule" title="Réduire">
+          <svg width="22" height="22" viewBox="0 0 22 22"><line x1="6" y1="11" x2="16" y2="11" stroke="currentColor" stroke-width="1.1"/></svg>
+        </div>
+        <div class="cellule" id="cellule-max" title="Agrandir">
+          <svg width="22" height="22" viewBox="0 0 22 22"><rect x="6.5" y="6.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+        </div>
+        <div class="cellule fermer" id="cellule-fermer" title="Fermer">
+          <svg width="22" height="22" viewBox="0 0 22 22"><g stroke="currentColor" stroke-width="1.1">
+            <line x1="6" y1="6" x2="16" y2="16"/><line x1="16" y1="6" x2="6" y2="16"/>
+          </g></svg>
+        </div>
+      </div>
     </div>
     <div class="nav">
       <div class="bouton">
@@ -164,6 +183,7 @@
   const etat = {
     menu: document.getElementById('menu'),
     hoverMenu: document.getElementById('hover-menu'),
+    hoverClose: document.getElementById('hover-close'),
     focus: document.getElementById('focus'),
     charge: document.getElementById('charge'),
     bloque: document.getElementById('bloque'),
@@ -173,6 +193,8 @@
     const bouton = document.getElementById('bouton-menu');
     bouton.className = 'bouton'
       + (etat.menu.checked || etat.hoverMenu.checked ? ' ouvert' : '');
+    document.getElementById('cellule-fermer').className =
+      'cellule fermer' + (etat.hoverClose.checked ? ' survol' : '');
     const adresse = document.getElementById('adresse');
     adresse.className = 'adresse' + (etat.focus.checked ? ' focus' : '');
     adresse.textContent = etat.focus.checked
