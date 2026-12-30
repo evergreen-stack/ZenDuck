@@ -15,7 +15,7 @@ use url::Url;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{
     Key as WinitKey, KeyCode, KeyLocation, ModifiersState, NamedKey as WinitNamedKey, PhysicalKey,
 };
@@ -24,6 +24,11 @@ use winit::window::{CursorIcon, ResizeDirection, Window};
 
 use crate::adblock::{AdBlockDelegate, AdBlockList};
 use crate::ui::{self, UiAction};
+
+/// Intervalle minimal entre deux images. Sans régulateur (le contexte de rendu
+/// n'a pas de vsync), le moteur redemande une image dès qu'il a fini de peindre :
+/// la boucle tournait à près de 900 images par seconde sur une page immobile.
+pub const INTERVALLE_IMAGE: std::time::Duration = std::time::Duration::from_millis(16);
 
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
@@ -248,6 +253,14 @@ impl AppState {
     /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
     pub fn entree_recue(&self) {
         self.derniere_entree.set(Some(std::time::Instant::now()));
+    }
+
+    /// Délai à respecter avant de dessiner, si la dernière image est trop
+    /// récente.
+    pub fn attente_image(&self) -> Option<std::time::Duration> {
+        self.derniere_image
+            .get()
+            .and_then(|date| INTERVALLE_IMAGE.checked_sub(date.elapsed()))
     }
 
     pub fn demander_redessin(&self) {
@@ -572,14 +585,22 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
-            if state.image_due.get() {
-                state.peindre();
-            }
-            if state.besoin.get() {
-                state.peindre();
-                if state.quit.get() {
-                    event_loop.exit();
+            if state.image_due.get() || state.besoin.get() {
+                match state.attente_image() {
+                    // Trop tôt : on redonne la main jusqu'à l'échéance.
+                    Some(delai) => event_loop.set_control_flow(ControlFlow::WaitUntil(
+                        std::time::Instant::now() + delai,
+                    )),
+                    None => {
+                        event_loop.set_control_flow(ControlFlow::Wait);
+                        state.peindre();
+                        if state.quit.get() {
+                            event_loop.exit();
+                        }
+                    }
                 }
+            } else {
+                event_loop.set_control_flow(ControlFlow::Wait);
             }
         }
     }
@@ -587,13 +608,7 @@ impl ApplicationHandler<WakerEvent> for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
             state.servo.spin_event_loop();
-            // On dessine ici plutôt que d'attendre un `RedrawRequested` qui
-            // n'arrive jamais sous Windows quand le moteur réveille sans arrêt.
-            // Seulement quand le moteur annonce une image : repeindre à chaque
-            // réveil saturait un cœur pour rien et rendait les clics poussifs.
-            if state.image_due.get() {
-                state.peindre();
-            }
+            // La peinture est faite par `about_to_wait`, qui régule la cadence.
         }
     }
 
