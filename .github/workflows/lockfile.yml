@@ -1,0 +1,35 @@
+name: Lockfile
+
+# Régénère Cargo.lock à la demande.
+#
+# Utile quand une feature active une dépendance optionnelle (par exemple
+# `default_fonts` → `epaint_default_fonts`) : `cargo build --locked` refuse
+# alors de construire, et aucune machine de développement n'a cargo sous la
+# main pour produire le fichier. Ce workflow résout le graphe sans compiler,
+# affiche le diff et publie le Cargo.lock obtenu en artefact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: Cargo.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Résoudre le graphe de dépendances
+        run: cargo metadata --format-version 1 > /dev/null
+      - name: Afficher le diff
+        run: |
+          git --no-pager diff --stat Cargo.lock || true
+          git --no-pager diff Cargo.lock | head -80 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cargo.lock
+          path: Cargo.lock
+          retention-days: 7
