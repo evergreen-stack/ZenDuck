@@ -376,7 +376,7 @@ fn nav_bar(
                                 .text_color(if focused { TEXT } else { TEXT2 })
                                 .hint_text("Rechercher ou saisir une adresse")
                                 .desired_width(f32::INFINITY)
-                                .align(Align::Center),
+                                .align(Align2::LEFT_CENTER),
                         )
                     },
                 )
