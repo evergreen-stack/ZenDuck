@@ -1,6 +1,6 @@
 [package]
 name = "servo-nav"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MPL-2.0"
 description = "Lightweight browser with a Firefox-ESR-like navigation UI on the Servo web engine, with built-in ad blocking"
@@ -8,7 +8,7 @@ description = "Lightweight browser with a Firefox-ESR-like navigation UI on the 
 [dependencies]
 servo = "0.9"
 winit = "0.30"
-egui = "0.38"
+egui = { version = "0.38", features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_glow = { version = "0.38", features = ["winit"] }
 euclid = "0.22"
 http = "1"

@@ -50,14 +50,18 @@ Le même texte part sur la sortie d'erreur. Pour voir les journaux du moteur en 
 lancer depuis un terminal avec `RUST_LOG=info` (servo-nav installe le logger de Servo,
 qui lit cette variable).
 
-Deux plantages corrigés en 0.1.1 :
+Corrections de la 0.1.1 et de la 0.1.2 :
 
-1. **Au démarrage** — `tracing_subscriber::fmt::init()` posait un logger global, puis
+1. **Démarrage (0.1.1)** — `tracing_subscriber::fmt::init()` posait un logger global, puis
    `Servo::setup_logging()` tentait le sien (`log::set_boxed_logger`) et paniquait sur
    « Failed to set logger » : la fenêtre se fermait une seconde après son ouverture.
-2. **À la première navigation** — la barre d'adresse relisait l'URL du `WebView` en
+2. **Première navigation (0.1.1)** — la barre d'adresse relisait l'URL du `WebView` en
    gardant un emprunt `RefCell` immuable, puis modifiait `tabs` : panique
    « already borrowed ». L'emprunt est maintenant relâché avant l'écriture.
+3. **Textes invisibles (0.1.2)** — les features par défaut d'`egui` 0.38 sont vides :
+   sans `default_fonts`, `epaint` n'avait aucune police et n'affichait aucun texte dans
+   l'interface. Les polices par défaut (et les pictogrammes monochromes) sont désormais
+   embarquées.
 ## Compiler
 
 Le crate `servo` embarque le moteur complet (SpiderMonkey, WebRender, ANGLE) : la **première**
