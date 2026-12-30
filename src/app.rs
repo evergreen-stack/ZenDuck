@@ -141,6 +141,8 @@ impl TabState {
 struct TabDelegate {
     state: Rc<TabState>,
     waker: Waker,
+    /// Une image est prête : le moteur l'a annoncé, on la dessinera.
+    image_due: Rc<Cell<bool>>,
 }
 
 impl TabDelegate {
@@ -151,6 +153,7 @@ impl TabDelegate {
 
 impl WebViewDelegate for TabDelegate {
     fn notify_new_frame_ready(&self, _: WebView) {
+        self.image_due.set(true);
         self.touch();
     }
 
@@ -229,6 +232,8 @@ pub struct AppState {
     peinture: Cell<bool>,
     /// Une image est due : la boucle la dessinera elle-même.
     besoin: Cell<bool>,
+    /// Une image neuve attend d'être dessinée (annoncée par le moteur).
+    image_due: Rc<Cell<bool>>,
 }
 
 impl AppState {
@@ -249,6 +254,7 @@ impl AppState {
         }
         self.peinture.set(true);
         self.besoin.set(false);
+        self.image_due.set(false);
         {
             let tabs = self.tabs.borrow();
             let active = *self.active.borrow();
@@ -306,6 +312,7 @@ impl AppState {
             .delegate(Rc::new(TabDelegate {
                 state: state.clone(),
                 waker: self.waker.clone(),
+                image_due: self.image_due.clone(),
             }))
             .build();
         webview.resize(self.content_size());
@@ -528,6 +535,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 temoin: *temoin,
                 peinture: Cell::new(false),
                 besoin: Cell::new(false),
+                image_due: Rc::new(Cell::new(false)),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -538,14 +546,8 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
-            let en_cours = {
-                let tabs = state.tabs.borrow();
-                tabs.get(*state.active.borrow())
-                    .map(|tab| tab.state.loading.get())
-                    .unwrap_or(false)
-            };
-            if en_cours {
-                state.demander_redessin();
+            if state.image_due.get() {
+                state.peindre();
             }
             if state.besoin.get() {
                 state.peindre();
@@ -559,10 +561,13 @@ impl ApplicationHandler<WakerEvent> for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
             state.servo.spin_event_loop();
-            state.demander_redessin();
             // On dessine ici plutôt que d'attendre un `RedrawRequested` qui
             // n'arrive jamais sous Windows quand le moteur réveille sans arrêt.
-            state.peindre();
+            // Seulement quand le moteur annonce une image : repeindre à chaque
+            // réveil saturait un cœur pour rien et rendait les clics poussifs.
+            if state.image_due.get() {
+                state.peindre();
+            }
         }
     }
 
