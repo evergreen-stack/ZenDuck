@@ -28,6 +28,36 @@ use crate::ui::{self, UiAction};
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 
+/// Demande une image. Sur Windows, `winit` poste un `WM_PAINT` de basse
+/// priorité (`RDW_INTERNALPAINT`) : quand le moteur réveille la boucle en
+/// continu, ce message reste au fond de la file et n'est jamais distribué —
+/// la fenêtre ne se peignait donc jamais. `UpdateWindow` envoie le message
+/// tout de suite. Pendant une peinture, on invalide seulement : repeindre
+/// depuis l'intérieur du gestionnaire de peinture le rappellerait sans fin.
+#[cfg(windows)]
+fn demander_redessin(window: &Window, en_peinture: bool) {
+    use winit::raw_window_handle::RawWindowHandle;
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win32.hwnd.get() as *mut core::ffi::c_void;
+    unsafe {
+        windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, core::ptr::null(), 0);
+        if !en_peinture {
+            windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn demander_redessin(window: &Window, _en_peinture: bool) {
+    window.request_redraw();
+}
+
 pub fn parse_location(input: &str) -> Url {
     let input = input.trim();
     if input.is_empty() {
@@ -231,6 +261,8 @@ pub struct AppState {
     temoin: bool,
     /// Nombre de réveils du moteur reçus par la boucle d'événements.
     reveils: Cell<u64>,
+    /// Vrai pendant l'exécution du gestionnaire de peinture.
+    peinture: Cell<bool>,
 }
 
 impl AppState {
@@ -267,7 +299,7 @@ impl AppState {
         *self.active.borrow_mut() = last;
         self.sync_focus();
         eprintln!("ETAPE nouvelle vue : onglet actif");
-        self.window.request_redraw();
+        demander_redessin(&self.window, self.peinture.get());
         eprintln!("ETAPE nouvelle vue : redessin demande");
     }
 
@@ -287,7 +319,7 @@ impl AppState {
         let active = *self.active.borrow();
         *self.active.borrow_mut() = active.min(count - 1);
         self.sync_focus();
-        self.window.request_redraw();
+        demander_redessin(&self.window, self.peinture.get());
     }
 
     pub fn sync_focus(&self) {
@@ -307,7 +339,7 @@ impl AppState {
                     if i < count {
                         *self.active.borrow_mut() = i;
                         self.sync_focus();
-                        self.window.request_redraw();
+                        demander_redessin(&self.window, self.peinture.get());
                     }
                 }
                 UiAction::Navigate(location) => {
@@ -348,7 +380,7 @@ impl AppState {
                 UiAction::Quit => self.quit.set(true),
             }
         }
-        self.window.request_redraw();
+        demander_redessin(&self.window, self.peinture.get());
     }
 
     fn with_active_tab(&self, apply: impl FnOnce(&Tab)) {
@@ -468,6 +500,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 gl,
                 temoin: *temoin,
                 reveils: Cell::new(0),
+                peinture: Cell::new(false),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -492,7 +525,7 @@ impl ApplicationHandler<WakerEvent> for App {
                     "aucun RedrawRequested depuis {:?} : demande explicite",
                     state.demarrage.elapsed()
                 );
-                state.window.request_redraw();
+                demander_redessin(&state.window, state.peinture.get());
             }
             let en_cours = {
                 let tabs = state.tabs.borrow();
@@ -501,7 +534,7 @@ impl ApplicationHandler<WakerEvent> for App {
                     .unwrap_or(false)
             };
             if en_cours {
-                state.window.request_redraw();
+                demander_redessin(&state.window, state.peinture.get());
             }
         }
     }
@@ -517,7 +550,7 @@ impl ApplicationHandler<WakerEvent> for App {
             if n < 4 {
                 eprintln!("ETAPE reveil {n} : sortie");
             }
-            state.window.request_redraw();
+            demander_redessin(&state.window, state.peinture.get());
         }
     }
 
@@ -538,7 +571,7 @@ impl ApplicationHandler<WakerEvent> for App {
         // frappe au clavier, clic). Sans cela, aucune image n'était demandée
         // et le chrome ne réagissait qu'au prochain événement de Servo.
         if response.repaint {
-            state.window.request_redraw();
+            demander_redessin(&state.window, state.peinture.get());
         }
         // Fenêtre sans décoration : les bords restent redimensionnables, et le
         // curseur l'annonce. Un appui près d'un bord lance le redimensionnement
@@ -573,6 +606,7 @@ impl ApplicationHandler<WakerEvent> for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
+                state.peinture.set(true);
                 let trame = state.frames.get();
                 state.frames.set(trame + 1);
                 if trame < 2 {
@@ -630,6 +664,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 if state.quit.get() {
                     event_loop.exit();
                 }
+                state.peinture.set(false);
             }
             WindowEvent::Resized(_) => {
                 let size = state.content_size();
@@ -640,7 +675,7 @@ impl ApplicationHandler<WakerEvent> for App {
                         tab.webview.resize(size);
                     }
                 }
-                state.window.request_redraw();
+                demander_redessin(&state.window, state.peinture.get());
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 *state.modifiers.borrow_mut() = modifiers.state();
