@@ -29,6 +29,7 @@ servo-nav --url https://example.com --log info
 |---|---|
 | `--url <adresse>` | page ouverte au démarrage (par défaut, la page d'accueil) |
 | `--log <niveau>` | journal de Servo : `error`, `warn`, `info`, `debug`, `trace` |
+| `--temoin` | peint un aplat magenta avant la présentation : dit si le chemin OpenGL atteint la fenêtre |
 
 Le journal part sur la sortie d'erreur ; lancé depuis un terminal, il montre ce que le
 moteur tente de charger. `--url` accepte aussi une page locale (`file:///…`) ou une
