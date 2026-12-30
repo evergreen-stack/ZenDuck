@@ -43,6 +43,37 @@ pub fn parse_location(input: &str) -> Url {
     Url::parse(&format!("https://{input}")).unwrap_or_else(|_| Url::parse(HOME_URL).unwrap())
 }
 
+/// IBM Plex, la typographie d'alonestars.com, embarquée dans le binaire
+/// (licence OFL, voir `assets/fonts/OFL.txt`). egui n'apporte que ses polices
+/// par défaut : on les remplace tout en gardant les leurs en secours pour les
+/// glyphes que Plex ne couvre pas (pictogrammes, emoji).
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "IBM Plex Sans".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/IBMPlexSans-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "IBM Plex Mono".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/IBMPlexMono-Regular.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "IBM Plex Sans".to_owned());
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .insert(0, "IBM Plex Mono".to_owned());
+    ctx.set_fonts(fonts);
+}
+
 #[derive(Clone)]
 pub struct Waker(pub EventLoopProxy<WakerEvent>);
 
@@ -234,6 +265,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 None,
                 false,
             );
+            install_fonts(&egui.egui_ctx);
 
             let state = Rc::new(AppState {
                 window,

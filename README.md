@@ -27,7 +27,9 @@ Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-la
   ni point part en recherche.
 - **Bloqueur de publicités** au niveau du moteur : les requêtes sont interceptées par
   `ServoDelegate` et les domaines de la liste sont bloqués avant le chargement.
-- **Interface** dessinée avec `egui` / `egui_glow` par-dessus la page rendue par Servo.
+- **Interface** dessinée avec `egui` / `egui_glow` par-dessus la page rendue par Servo,
+  dans la typographie d'[alonestars.com](https://alonestars.com) (IBM Plex Sans et Mono,
+  embarqués dans le binaire).
 
 ## Blocage des publicités
 
@@ -97,6 +99,7 @@ cargo build --release --locked
 | `src/ui.rs` | chrome du navigateur en `egui` (actions : nouvel onglet, navigation, zoom…) |
 | `src/adblock.rs` | liste de blocage et `AdBlockDelegate` |
 | `assets/blocklist.txt` | liste de blocage par défaut |
+| `assets/fonts/` | IBM Plex Sans et Mono (TTF, licence OFL) utilisés par l'interface |
 | `docs/ui-mockup.svg` | maquette de l'interface |
 | `packaging/servo-nav.spec` | recette RPM |
 | `.github/workflows/` | CI (fmt, clippy, build Linux), Release RPM, Release Windows |
