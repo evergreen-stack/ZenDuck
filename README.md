@@ -13,7 +13,7 @@ extension à installer.
 | Plateforme | Fichier | Où |
 |---|---|---|
 | Windows 10/11 (x86_64) | `servo-nav-vX.Y.Z-windows-x86_64.exe` | [Releases](../../releases/latest) — exécutable autonome, rien à installer |
-| Fedora / RHEL (x86_64) | `servo-nav-0.1.0-1.*.rpm` | [Releases](../../releases/latest) |
+| Fedora / RHEL (x86_64) | `servo-nav-X.Y.Z-1.*.rpm` | [Releases](../../releases/latest) |
 | Linux (binaire nu) | `servo-nav-linux-x86_64` | artefacts du workflow **CI** |
 
 Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-latest`
@@ -38,6 +38,22 @@ recompiler :
 - `SERVO_NAV_BLOCKLIST=/chemin/vers/liste.txt`, ou
 - `~/.config/servo-nav/blocklist.txt` (`%APPDATA%\servo-nav\blocklist.txt` sous Windows).
 
+## En cas de plantage
+
+La fenêtre se ferme et rien ne s'affiche ? Un fichier de rapport est écrit à chaque
+panique (fil, emplacement, message, pile d'appels) :
+
+- Windows : `%LOCALAPPDATA%\servo-nav\crash.log`
+- Linux : `${XDG_STATE_HOME:-~/.local/state}/servo-nav/crash.log`
+
+Le même texte part sur la sortie d'erreur. Pour voir les journaux du moteur en direct,
+lancer depuis un terminal avec `RUST_LOG=info` (servo-nav installe le logger de Servo,
+qui lit cette variable).
+
+> **0.1.0 → 0.1.1.** L'exécutable Windows 0.1.0 paniquait une seconde après l'ouverture
+> de la fenêtre : `tracing_subscriber::fmt::init()` posait un logger global, puis
+> `Servo::setup_logging()` tentait le sien (`log::set_boxed_logger`) et abandonnait sur
+> « Failed to set logger ». L'initialisation concurrente a été retirée.
 ## Compiler
 
 Le crate `servo` embarque le moteur complet (SpiderMonkey, WebRender, ANGLE) : la **première**
@@ -68,7 +84,7 @@ cargo build --release --locked
 
 | Chemin | Rôle |
 |---|---|
-| `src/main.rs` | point d'entrée : fournisseur cryptographique rustls, journalisation, boucle |
+| `src/main.rs` | point d'entrée : fournisseur cryptographique rustls, rapport de plantage, boucle |
 | `src/app.rs` | état de l'application, onglets, intégration Servo (`WebView`, délégués) |
 | `src/ui.rs` | chrome du navigateur en `egui` (actions : nouvel onglet, navigation, zoom…) |
 | `src/adblock.rs` | liste de blocage et `AdBlockDelegate` |

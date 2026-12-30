@@ -1,6 +1,6 @@
 [package]
 name = "servo-nav"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MPL-2.0"
 description = "Lightweight browser with a Firefox-ESR-like navigation UI on the Servo web engine, with built-in ad blocking"
