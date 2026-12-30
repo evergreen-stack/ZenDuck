@@ -1,7 +1,12 @@
 name: Release Windows
 
-# Construit servo-nav.exe sur un runner Windows (MSVC) et l'attache à la
-# Release du tag. Lancé à la main, ou automatiquement sur un tag « v* ».
+# Construit servo-nav.exe sur un runner Windows (MSVC).
+#
+# Deux usages, à ne pas confondre :
+#   - lancement à la main (workflow_dispatch) : produit seulement un artefact
+#     de travail, trente jours, sans toucher aux versions ni aux Releases ;
+#   - poussée d'un tag « v* » : construit puis attache l'exe à la Release du
+#     tag — c'est le seul cas où une version est publiée.
 #
 # Pourquoi un job séparé : le crate `servo` est un moteur complet — la
 # compilation dure longtemps, et un runner Windows coûte 2× plus de minutes
