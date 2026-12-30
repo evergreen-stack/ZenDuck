@@ -29,8 +29,20 @@ Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-la
   `ServoDelegate` et les domaines de la liste sont bloqués avant le chargement.
 - **Interface** dessinée avec `egui` / `egui_glow` par-dessus la page rendue par Servo,
   dans la typographie d'[alonestars.com](https://alonestars.com) (IBM Plex Sans et Mono,
-  embarqués dans le binaire).
+  embarqués dans le binaire). Le chrome est peint au trait : onglets cerclés, icônes
+  vectorielles, barre de chargement, compteur de requêtes bloquées en monospace.
 
+## Raccourcis
+
+| Raccourci | Effet |
+|---|---|
+| `Ctrl+T` | nouvel onglet |
+| `Ctrl+W` | fermer l'onglet courant (ou clic du milieu sur un onglet) |
+| `Ctrl+L` | focus sur la barre d'adresse |
+| `Ctrl+R`, `F5` | recharger |
+| `Alt+←`, `Alt+→` | précédent, suivant |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | zoom avant, arrière, 100 % |
+| `Échap` | fermer le menu |
 ## Blocage des publicités
 
 La liste par défaut est embarquée dans [`assets/blocklist.txt`](assets/blocklist.txt)
