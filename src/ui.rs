@@ -294,10 +294,8 @@ fn meta(state: &Rc<AppState>, painter: &Painter, strip: Rect) {
 /// puisque la fenêtre n'a pas de barre de titre.
 fn window_controls(state: &Rc<AppState>, ui: &Ui, painter: &Painter, strip: Rect) {
     let cell = vec2(CTRL_W, TAB_H);
-    let minimize_rect =
-        Rect::from_min_size(pos2(strip.right() - 3.0 * CTRL_W, strip.top()), cell);
-    let maximize_rect =
-        Rect::from_min_size(pos2(strip.right() - 2.0 * CTRL_W, strip.top()), cell);
+    let minimize_rect = Rect::from_min_size(pos2(strip.right() - 3.0 * CTRL_W, strip.top()), cell);
+    let maximize_rect = Rect::from_min_size(pos2(strip.right() - 2.0 * CTRL_W, strip.top()), cell);
     let close_rect = Rect::from_min_size(pos2(strip.right() - CTRL_W, strip.top()), cell);
 
     let minimize = ui.interact(minimize_rect, ui.scope_id().with("win-min"), Sense::click());
@@ -338,7 +336,11 @@ fn window_controls(state: &Rc<AppState>, ui: &Ui, painter: &Painter, strip: Rect
         painter,
         close_rect.center(),
         10.0,
-        if close.hovered() { Color32::WHITE } else { TEXT2 },
+        if close.hovered() {
+            Color32::WHITE
+        } else {
+            TEXT2
+        },
     );
     if close.clicked() {
         state.quit.set(true);

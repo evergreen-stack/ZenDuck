@@ -447,10 +447,12 @@ impl ApplicationHandler<WakerEvent> for App {
         // au lieu d'aller au moteur.
         match &event {
             WindowEvent::CursorMoved { position, .. } => {
-                state.window.set_cursor(match resize_direction(&state.window, *position) {
-                    Some(direction) => CursorIcon::from(direction),
-                    None => CursorIcon::Default,
-                });
+                state
+                    .window
+                    .set_cursor(match resize_direction(&state.window, *position) {
+                        Some(direction) => CursorIcon::from(direction),
+                        None => CursorIcon::Default,
+                    });
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
