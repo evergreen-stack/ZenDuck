@@ -11,6 +11,9 @@ use std::path::PathBuf;
 pub struct Options {
     pub start_url: Option<String>,
     pub log: Option<String>,
+    /// Peint un aplat de couleur juste avant la présentation : sert à savoir si
+    /// le chemin OpenGL → fenêtre fonctionne, indépendamment du moteur.
+    pub temoin: bool,
 }
 
 fn usage() {
@@ -18,7 +21,8 @@ fn usage() {
         "servo-nav [--url <adresse>] [--log <niveau>]\n\
          \n\
          --url   page ouverte au démarrage (par défaut, la page d'accueil)\n\
-         --log   niveau de journal de Servo : error, warn, info, debug, trace\n\
+         --log   niveau de journal de Servo : error, warn, info, debug, trace
+         --temoin  peint un aplat magenta avant la présentation (diagnostic)\n\
          \n\
          Exemples :\n\
          \x20 servo-nav --url https://example.com --log info\n\
@@ -33,6 +37,7 @@ fn parse_args() -> Options {
         match arg.as_str() {
             "--url" => options.start_url = args.next(),
             "--log" => options.log = args.next(),
+            "--temoin" => options.temoin = true,
             "--help" | "-h" => {
                 usage();
                 std::process::exit(0);

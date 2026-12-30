@@ -1,7 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use egui_glow::EguiGlow;
+use egui_glow::{glow, EguiGlow};
 use euclid::Scale;
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus,
@@ -221,6 +222,10 @@ pub struct AppState {
     /// que `RedrawRequested` arrive, et qu'on présente bien quelque chose.
     frames: Cell<u64>,
     demarrage: std::time::Instant,
+    /// Le contexte OpenGL de la surface, gardé pour les diagnostics.
+    gl: Arc<glow::Context>,
+    /// `--temoin` : aplat magenta avant présentation.
+    temoin: bool,
 }
 
 impl AppState {
@@ -367,6 +372,7 @@ pub enum App {
     Initial {
         waker: Waker,
         start_url: Option<String>,
+        temoin: bool,
     },
     Running(Rc<AppState>),
 }
@@ -376,13 +382,19 @@ pub fn run(options: crate::Options) -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::Initial {
         waker: Waker(event_loop.create_proxy()),
         start_url: options.start_url,
+        temoin: options.temoin,
     };
     Ok(event_loop.run_app(&mut app)?)
 }
 
 impl ApplicationHandler<WakerEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if let Self::Initial { waker, start_url } = self {
+        if let Self::Initial {
+            waker,
+            start_url,
+            temoin,
+        } = self
+        {
             let display_handle = event_loop.display_handle().expect("display handle");
             let window = event_loop
                 // Sans décoration : la rangée d'onglets porte le titre et les
@@ -414,6 +426,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 counter: blocked.clone(),
             }));
 
+            let gl = rendering_context.glow_gl_api();
             let egui = EguiGlow::new(
                 event_loop,
                 rendering_context.glow_gl_api(),
@@ -441,6 +454,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 waker: waker.clone(),
                 frames: Cell::new(0),
                 demarrage: std::time::Instant::now(),
+                gl,
+                temoin: *temoin,
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -558,6 +573,19 @@ impl ApplicationHandler<WakerEvent> for App {
                         *state.chrome_height.borrow_mut() = chrome;
                     });
                     egui.paint(&state.window);
+                }
+                if state.temoin {
+                    // Diagnostic : un aplat couvre tout ; s'il n'apparaît pas à
+                    // l'écran, le chemin OpenGL -> fenêtre est en cause, pas le
+                    // moteur ni l'interface.
+                    unsafe {
+                        state.gl.clear_color(1.0, 0.0, 0.5, 1.0);
+                        state.gl.clear(glow::COLOR_BUFFER_BIT);
+                    }
+                    if trame < 3 {
+                        let erreur = unsafe { state.gl.get_error() };
+                        log::info!("temoin trame {trame}, erreur gl 0x{erreur:04x}");
+                    }
                 }
                 state.rendering_context.present();
                 if trame < 3 {
