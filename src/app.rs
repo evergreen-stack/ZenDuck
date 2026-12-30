@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use egui_glow::glow::HasContext;
 use egui_glow::{glow, EguiGlow};
 use euclid::Scale;
 use servo::{
@@ -239,6 +240,7 @@ impl AppState {
     pub fn new_tab(self: &Rc<Self>, location: &str) {
         let url = parse_location(location);
         let state = TabState::new(url.to_string());
+        eprintln!("ETAPE nouvelle vue : construction");
         let webview = WebViewBuilder::new(&self.servo, self.rendering_context.clone())
             .url(url.clone())
             .hidpi_scale_factor(Scale::new(self.window.scale_factor() as f32))
@@ -247,8 +249,11 @@ impl AppState {
                 waker: self.waker.clone(),
             }))
             .build();
+        eprintln!("ETAPE nouvelle vue : construite");
         webview.resize(self.content_size());
+        eprintln!("ETAPE nouvelle vue : redimensionnee");
         webview.set_focused(true);
+        eprintln!("ETAPE nouvelle vue : focus donne");
         self.tabs.borrow_mut().push(Tab {
             webview,
             state,
@@ -257,7 +262,9 @@ impl AppState {
         let last = self.tabs.borrow().len() - 1;
         *self.active.borrow_mut() = last;
         self.sync_focus();
+        eprintln!("ETAPE nouvelle vue : onglet actif");
         self.window.request_redraw();
+        eprintln!("ETAPE nouvelle vue : redessin demande");
     }
 
     pub fn close_tab(self: &Rc<Self>, index: usize) {
@@ -461,11 +468,15 @@ impl ApplicationHandler<WakerEvent> for App {
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
             state.new_tab(&start);
             *self = Self::Running(state);
+            eprintln!("ETAPE reprise : terminée");
         }
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
+            if state.frames.get() == 0 && state.demarrage.elapsed().as_secs() < 2 {
+                eprintln!("ETAPE about_to_wait vu");
+            }
             // Aucune trame après une seconde : c'est que la fenêtre ne demande
             // jamais à être redessinée. On le dit, et on le demande nous-mêmes.
             if state.frames.get() == 0
@@ -551,6 +562,9 @@ impl ApplicationHandler<WakerEvent> for App {
             WindowEvent::RedrawRequested => {
                 let trame = state.frames.get();
                 state.frames.set(trame + 1);
+                if trame < 2 {
+                    eprintln!("ETAPE trame {trame}");
+                }
                 if trame < 3 {
                     log::info!(
                         "trame {trame} : fenetre {:?}, barre {:.0}, page {:?}",
