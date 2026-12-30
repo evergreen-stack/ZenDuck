@@ -169,7 +169,9 @@ impl WebViewDelegate for TabDelegate {
         self.state.loading.set(en_cours);
         if en_cours {
             if self.state.debut_chargement.get().is_none() {
-                self.state.debut_chargement.set(Some(std::time::Instant::now()));
+                self.state
+                    .debut_chargement
+                    .set(Some(std::time::Instant::now()));
             }
         } else {
             self.state.debut_chargement.set(None);
