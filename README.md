@@ -22,6 +22,8 @@ Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-la
 ## Fonctionnalités
 
 - **Onglets** : nouvel onglet, fermeture, sélection ; chaque onglet a son propre `WebView` Servo.
+- **Fenêtre sans décoration** : réduire, agrandir et fermer sont dessinés à droite des onglets ;
+  glisser la zone vide déplace la fenêtre, les bords restent redimensionnables.
 - **Navigation** : précédent, suivant, rechargement, zoom avant/arrière et réinitialisation.
 - **Barre d'adresse intelligente** : une URL est reconnue telle quelle ; un texte sans schéma
   ni point part en recherche.
