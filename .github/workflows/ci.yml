@@ -5,6 +5,12 @@ on:
     branches: [main, "vibe/**"]
   pull_request:
 
+# Deux compilations de Servo en parallèle sur la même branche ne servent à rien :
+# la plus récente annule la précédente.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   fmt:
     name: rustfmt
