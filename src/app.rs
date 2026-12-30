@@ -229,6 +229,8 @@ pub struct AppState {
     gl: Arc<glow::Context>,
     /// `--temoin` : aplat magenta avant présentation.
     temoin: bool,
+    /// Nombre de réveils du moteur reçus par la boucle d'événements.
+    reveils: Cell<u64>,
 }
 
 impl AppState {
@@ -465,6 +467,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 demarrage: std::time::Instant::now(),
                 gl,
                 temoin: *temoin,
+                reveils: Cell::new(0),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
@@ -505,7 +508,15 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
+            let n = state.reveils.get();
+            state.reveils.set(n + 1);
+            if n < 4 {
+                eprintln!("ETAPE reveil {n} : entree");
+            }
             state.servo.spin_event_loop();
+            if n < 4 {
+                eprintln!("ETAPE reveil {n} : sortie");
+            }
             state.window.request_redraw();
         }
     }
