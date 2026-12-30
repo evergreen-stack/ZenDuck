@@ -41,9 +41,14 @@ jobs:
       - name: Prepare rpmbuild tree and source tarball
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
+          # La version vient de Cargo.toml : spec et archive restent alignées au
+          # lieu de dériver silencieusement vers une version figée.
+          VERSION=$(sed -n 's/^version *= *"\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          echo "version du crate : $VERSION"
+          sed -i "s/^Version: .*/Version:        $VERSION/" packaging/servo-nav.spec
           mkdir -p "$HOME/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          tar czf "$HOME/rpmbuild/SOURCES/servo-nav-0.1.0.tar.gz" \
-            --transform 's,^\.,servo-nav-0.1.0,' -C "$GITHUB_WORKSPACE" .
+          tar czf "$HOME/rpmbuild/SOURCES/servo-nav-$VERSION.tar.gz" \
+            --transform "s,^\.,servo-nav-$VERSION," -C "$GITHUB_WORKSPACE" .
           cp packaging/servo-nav.spec "$HOME/rpmbuild/SPECS/"
 
       - name: Build the RPM
@@ -66,14 +71,14 @@ jobs:
           path: dist/*.rpm
           retention-days: 30
 
-      - name: Publish RPM to GitHub Release v0.1.0
-        if: github.ref == 'refs/heads/vibe/compile-release' || startsWith(github.ref, 'refs/tags/')
+      # Le tag poussé décide de la Release : un build ne doit jamais écrire dans
+      # la Release d'une autre version (l'ancien `tag_name: v0.1.0` en dur
+      # remplaçait le RPM de la 0.1.0 à chaque exécution).
+      - name: Publier le RPM dans la Release du tag
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          release_name: servo-nav v0.1.0
-          target_commitish: ${{ github.sha }}
-          generate_release_notes: true
-          draft: false
-          prerelease: false
+          tag_name: ${{ github.ref_name }}
+          name: Servo Nav ${{ github.ref_name }}
+          generate_release_notes: false
           files: dist/*.rpm
