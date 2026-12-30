@@ -341,19 +341,25 @@ impl AppState {
 }
 
 pub enum App {
-    Initial(Waker),
+    Initial {
+        waker: Waker,
+        start_url: Option<String>,
+    },
     Running(Rc<AppState>),
 }
 
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(options: crate::Options) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::with_user_event().build()?;
-    let mut app = App::Initial(Waker(event_loop.create_proxy()));
+    let mut app = App::Initial {
+        waker: Waker(event_loop.create_proxy()),
+        start_url: options.start_url,
+    };
     Ok(event_loop.run_app(&mut app)?)
 }
 
 impl ApplicationHandler<WakerEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if let Self::Initial(waker) = self {
+        if let Self::Initial { waker, start_url } = self {
             let display_handle = event_loop.display_handle().expect("display handle");
             let window = event_loop
                 // Sans décoration : la rangée d'onglets porte le titre et les
@@ -411,7 +417,9 @@ impl ApplicationHandler<WakerEvent> for App {
                 title_shown: RefCell::new(String::new()),
                 waker: waker.clone(),
             });
-            state.new_tab(HOME_URL);
+            // `--url` décide de la page de départ ; à défaut, l'accueil.
+            let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
+            state.new_tab(&start);
             *self = Self::Running(state);
         }
     }

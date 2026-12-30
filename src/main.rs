@@ -6,6 +6,47 @@ use std::error::Error;
 use std::io::Write;
 use std::path::PathBuf;
 
+/// Ce que la ligne de commande demande : page de départ et niveau de journal.
+#[derive(Debug, Default)]
+pub struct Options {
+    pub start_url: Option<String>,
+    pub log: Option<String>,
+}
+
+fn usage() {
+    eprintln!(
+        "servo-nav [--url <adresse>] [--log <niveau>]\n\
+         \n\
+         --url   page ouverte au démarrage (par défaut, la page d'accueil)\n\
+         --log   niveau de journal de Servo : error, warn, info, debug, trace\n\
+         \n\
+         Exemples :\n\
+         \x20 servo-nav --url https://example.com --log info\n\
+         \x20 servo-nav --url \"data:text/html,<h1>ok</h1>\" --log debug"
+    );
+}
+
+fn parse_args() -> Options {
+    let mut options = Options::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--url" => options.start_url = args.next(),
+            "--log" => options.log = args.next(),
+            "--help" | "-h" => {
+                usage();
+                std::process::exit(0);
+            }
+            other => {
+                eprintln!("argument inconnu : {other}");
+                usage();
+                std::process::exit(2);
+            }
+        }
+    }
+    options
+}
+
 /// Dossier où servo-nav range ses traces : `%LOCALAPPDATA%\servo-nav` sous
 /// Windows, `$XDG_STATE_HOME/servo-nav` ou `~/.local/state/servo-nav` ailleurs.
 fn state_dir() -> PathBuf {
@@ -114,6 +155,12 @@ fn install_panic_hook() {
 
 fn main() -> Result<(), Box<dyn Error>> {
     install_panic_hook();
+    let options = parse_args();
+    if let Some(level) = &options.log {
+        // Servo lit RUST_LOG dans Servo::setup_logging() : la variable doit
+        // être posée avant la construction du moteur.
+        std::env::set_var("RUST_LOG", level);
+    }
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("failed to install rustls crypto provider");
@@ -121,5 +168,5 @@ fn main() -> Result<(), Box<dyn Error>> {
     // propre logger dans `Servo::setup_logging()` (log::set_boxed_logger) et
     // panique si un logger global existe déjà — « Failed to set logger » juste
     // après l'ouverture de la fenêtre. Le niveau se règle par `RUST_LOG`.
-    app::run()
+    app::run(options)
 }

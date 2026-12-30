@@ -19,6 +19,20 @@ extension à installer.
 Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-latest`
 (MSVC) à chaque tag `v*` : voir [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml).
 
+## Lancer
+
+```sh
+servo-nav --url https://example.com --log info
+```
+
+| Option | Effet |
+|---|---|
+| `--url <adresse>` | page ouverte au démarrage (par défaut, la page d'accueil) |
+| `--log <niveau>` | journal de Servo : `error`, `warn`, `info`, `debug`, `trace` |
+
+Le journal part sur la sortie d'erreur ; lancé depuis un terminal, il montre ce que le
+moteur tente de charger. `--url` accepte aussi une page locale (`file:///…`) ou une
+`data:` URL, ce qui distingue un problème de rendu d'un problème de réseau.
 ## Fonctionnalités
 
 - **Onglets** : nouvel onglet, fermeture, sélection ; chaque onglet a son propre `WebView` Servo.
