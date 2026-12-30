@@ -221,16 +221,10 @@ pub struct AppState {
     pub menu_open: Cell<bool>,
     title_shown: RefCell<String>,
     waker: Waker,
-    /// Nombre de trames réellement dessinées : sert à prouver dans le journal
-    /// que `RedrawRequested` arrive, et qu'on présente bien quelque chose.
-    frames: Cell<u64>,
-    demarrage: std::time::Instant,
     /// Le contexte OpenGL de la surface, gardé pour les diagnostics.
     gl: Arc<glow::Context>,
     /// `--temoin` : aplat magenta avant présentation.
     temoin: bool,
-    /// Nombre de réveils du moteur reçus par la boucle d'événements.
-    reveils: Cell<u64>,
     /// Vrai pendant l'exécution du gestionnaire de peinture.
     peinture: Cell<bool>,
     /// Une image est due : la boucle la dessinera elle-même.
@@ -255,19 +249,6 @@ impl AppState {
         }
         self.peinture.set(true);
         self.besoin.set(false);
-        let trame = self.frames.get();
-        self.frames.set(trame + 1);
-        if trame < 2 {
-            eprintln!("ETAPE trame {trame}");
-        }
-        if trame < 3 {
-            log::info!(
-                "trame {trame} : fenetre {:?}, barre {:.0}, page {:?}",
-                self.window.inner_size(),
-                *self.chrome_height.borrow(),
-                self.content_size()
-            );
-        }
         {
             let tabs = self.tabs.borrow();
             let active = *self.active.borrow();
@@ -291,15 +272,10 @@ impl AppState {
                 self.gl.clear_color(1.0, 0.0, 0.5, 1.0);
                 self.gl.clear(glow::COLOR_BUFFER_BIT);
             }
-            if trame < 3 {
-                let erreur = unsafe { self.gl.get_error() };
-                log::info!("temoin trame {trame}, erreur gl 0x{erreur:04x}");
-            }
+            let erreur = unsafe { self.gl.get_error() };
+            log::info!("temoin, erreur gl 0x{erreur:04x}");
         }
         self.rendering_context.present();
-        if trame < 3 {
-            log::info!("trame {trame} presentee");
-        }
         // Le redimensionnement se fait pour la trame suivante : la taille du
         // chrome n'est connue qu'après la mise en page d'egui.
         let size = self.content_size();
@@ -324,7 +300,6 @@ impl AppState {
     pub fn new_tab(self: &Rc<Self>, location: &str) {
         let url = parse_location(location);
         let state = TabState::new(url.to_string());
-        eprintln!("ETAPE nouvelle vue : construction");
         let webview = WebViewBuilder::new(&self.servo, self.rendering_context.clone())
             .url(url.clone())
             .hidpi_scale_factor(Scale::new(self.window.scale_factor() as f32))
@@ -333,11 +308,8 @@ impl AppState {
                 waker: self.waker.clone(),
             }))
             .build();
-        eprintln!("ETAPE nouvelle vue : construite");
         webview.resize(self.content_size());
-        eprintln!("ETAPE nouvelle vue : redimensionnee");
         webview.set_focused(true);
-        eprintln!("ETAPE nouvelle vue : focus donne");
         self.tabs.borrow_mut().push(Tab {
             webview,
             state,
@@ -346,9 +318,7 @@ impl AppState {
         let last = self.tabs.borrow().len() - 1;
         *self.active.borrow_mut() = last;
         self.sync_focus();
-        eprintln!("ETAPE nouvelle vue : onglet actif");
         self.demander_redessin();
-        eprintln!("ETAPE nouvelle vue : redessin demande");
     }
 
     pub fn close_tab(self: &Rc<Self>, index: usize) {
@@ -543,11 +513,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 menu_open: Cell::new(false),
                 title_shown: RefCell::new(String::new()),
                 waker: waker.clone(),
-                frames: Cell::new(0),
-                demarrage: std::time::Instant::now(),
                 gl,
                 temoin: *temoin,
-                reveils: Cell::new(0),
                 peinture: Cell::new(false),
                 besoin: Cell::new(false),
             });
@@ -555,27 +522,11 @@ impl ApplicationHandler<WakerEvent> for App {
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
             state.new_tab(&start);
             *self = Self::Running(state);
-            eprintln!("ETAPE reprise : terminée");
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
-            if state.frames.get() == 0 && state.demarrage.elapsed().as_secs() < 2 {
-                eprintln!("ETAPE about_to_wait vu");
-            }
-            // Aucune trame après une seconde : c'est que la fenêtre ne demande
-            // jamais à être redessinée. On le dit, et on le demande nous-mêmes.
-            if state.frames.get() == 0
-                && state.demarrage.elapsed().as_secs() >= 1
-                && state.demarrage.elapsed().as_secs() < 3
-            {
-                log::warn!(
-                    "aucun RedrawRequested depuis {:?} : demande explicite",
-                    state.demarrage.elapsed()
-                );
-                state.demander_redessin();
-            }
             let en_cours = {
                 let tabs = state.tabs.borrow();
                 tabs.get(*state.active.borrow())
@@ -596,15 +547,7 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
-            let n = state.reveils.get();
-            state.reveils.set(n + 1);
-            if n < 4 {
-                eprintln!("ETAPE reveil {n} : entree");
-            }
             state.servo.spin_event_loop();
-            if n < 4 {
-                eprintln!("ETAPE reveil {n} : sortie");
-            }
             state.demander_redessin();
             // On dessine ici plutôt que d'attendre un `RedrawRequested` qui
             // n'arrive jamais sous Windows quand le moteur réveille sans arrêt.
