@@ -429,6 +429,12 @@ impl ApplicationHandler<WakerEvent> for App {
             .egui
             .borrow_mut()
             .on_window_event(&state.window, &event);
+        // egui signale qu'un événement demande un rafraîchissement (survol,
+        // frappe au clavier, clic). Sans cela, aucune image n'était demandée
+        // et le chrome ne réagissait qu'au prochain événement de Servo.
+        if response.repaint {
+            state.window.request_redraw();
+        }
         state.servo.spin_event_loop();
 
         match event {
