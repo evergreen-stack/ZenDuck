@@ -1,0 +1,75 @@
+name: Release Windows
+
+# Construit servo-nav.exe sur un runner Windows (MSVC) et l'attache à la
+# Release du tag. Lancé à la main, ou automatiquement sur un tag « v* ».
+#
+# Pourquoi un job séparé : le crate `servo` est un moteur complet — la
+# compilation dure longtemps, et un runner Windows coûte 2× plus de minutes
+# qu'un runner Linux. Le cache Rust limite la facture aux dépendances qui
+# changent réellement.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: servo-nav.exe (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-msvc
+
+      - name: Compiler l'exécutable
+        run: cargo build --release --locked
+        env:
+          # Le runner Windows a 4 cœurs et peu de RAM : on évite de saturer.
+          CARGO_BUILD_JOBS: 4
+
+      - name: Vérifier le binaire
+        shell: pwsh
+        run: |
+          $exe = "target/release/servo-nav.exe"
+          if (-not (Test-Path $exe)) { throw "servo-nav.exe absent" }
+          $size = (Get-Item $exe).Length / 1MB
+          "servo-nav.exe : {0:N1} Mo" -f $size
+          Copy-Item $exe "servo-nav-${{ github.ref_name }}-windows-x86_64.exe"
+
+      - name: Téléverser l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: servo-nav-windows-x86_64
+          path: servo-nav-*-windows-x86_64.exe
+          retention-days: 30
+
+      - name: Attacher à la Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${{ github.ref_name }}" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "${{ github.ref_name }}" --title "servo-nav ${{ github.ref_name }}" --notes "Version ${{ github.ref_name }} : binaire Windows et paquet RPM."
+          }
+          gh release upload "${{ github.ref_name }}" "servo-nav-${{ github.ref_name }}-windows-x86_64.exe" --clobber

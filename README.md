@@ -1,44 +1,91 @@
 # servo-nav
 
-Navigateur léger avec une interface de navigation façon **Firefox ESR** (barre d'onglets,
-barre d'adresse, menu), construit sur le moteur de rendu web **[Servo](https://servo.org)**
-écrit en Rust, avec un **bloqueur de publicités intégré au niveau du moteur** (aucune
-extension nécessaire).
+Navigateur léger pour **Windows** et **Linux**, avec une interface de navigation façon
+**Firefox ESR** (barre d'onglets, barre d'adresse, menu), construit sur le moteur de rendu
+**[Servo](https://servo.org)** et un **bloqueur de publicités intégré au moteur** — aucune
+extension à installer.
 
-## Architecture
+[![CI](https://github.com/evergreen-stack/servo-nav/actions/workflows/ci.yml/badge.svg)](https://github.com/evergreen-stack/servo-nav/actions/workflows/ci.yml)
+[![Licence : MPL-2.0](https://img.shields.io/badge/licence-MPL--2.0-blue.svg)](LICENSE)
 
-- `servo` (crate crates.io) fournit le moteur : `Servo`, `WebView`, `WebViewDelegate`,
-  `ServoDelegate`.
-- `winit` gère la fenêtre et la boucle d'événements.
-- `egui` / `egui_glow` dessinent le « chrome » du navigateur (onglets, barre d'adresse,
-  menu) par-dessus la page rendue par Servo.
-- L'adblock intercepte chaque requête via `ServoDelegate::load_web_resource` et bloque
-  les domaines présents dans la liste de blocage.
+## Télécharger
+
+| Plateforme | Fichier | Où |
+|---|---|---|
+| Windows 10/11 (x86_64) | `servo-nav-vX.Y.Z-windows-x86_64.exe` | [Releases](../../releases/latest) — exécutable autonome, rien à installer |
+| Fedora / RHEL (x86_64) | `servo-nav-0.1.0-1.*.rpm` | [Releases](../../releases/latest) |
+| Linux (binaire nu) | `servo-nav-linux-x86_64` | artefacts du workflow **CI** |
+
+Les binaires Windows sont compilés par GitHub Actions sur un runner `windows-latest`
+(MSVC) à chaque tag `v*` : voir [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml).
+
+## Fonctionnalités
+
+- **Onglets** : nouvel onglet, fermeture, sélection ; chaque onglet a son propre `WebView` Servo.
+- **Navigation** : précédent, suivant, rechargement, zoom avant/arrière et réinitialisation.
+- **Barre d'adresse intelligente** : une URL est reconnue telle quelle ; un texte sans schéma
+  ni point part en recherche.
+- **Bloqueur de publicités** au niveau du moteur : les requêtes sont interceptées par
+  `ServoDelegate` et les domaines de la liste sont bloqués avant le chargement.
+- **Interface** dessinée avec `egui` / `egui_glow` par-dessus la page rendue par Servo.
 
 ## Blocage des publicités
 
-La liste par défaut est embarquée dans `assets/blocklist.txt` (un domaine par ligne,
-`code#` pour les commentaires, style hosts). Une liste utilisateur peut la compléter :
+La liste par défaut est embarquée dans [`assets/blocklist.txt`](assets/blocklist.txt)
+(un domaine par ligne, style *hosts*, `#` pour les commentaires). Pour la compléter, sans
+recompiler :
 
-- variable d'environnement `SERVO_NAV_BLOCKLIST` (chemin d'un fichier), ou
-- `$XDG_CONFIG_HOME/servo-nav/blocklist.txt` (ou `~/.config/servo-nav/blocklist.txt`).
+- `SERVO_NAV_BLOCKLIST=/chemin/vers/liste.txt`, ou
+- `~/.config/servo-nav/blocklist.txt` (`%APPDATA%\servo-nav\blocklist.txt` sous Windows).
 
-## Aperçu de l'interface
+## Compiler
 
-Maquette de l'UI (barre d'onglets, barre d'adresse, menu ☰) : [docs/ui-mockup.svg](docs/ui-mockup.svg),
-ovrable dans n'importe quel navigateur.
+Le crate `servo` embarque le moteur complet (SpiderMonkey, WebRender, ANGLE) : la **première**
+compilation est longue — comptez plusieurs dizaines de minutes — et demande des outils natifs.
 
-## Compilation
+### Windows
 
-Le crate `servo` est un moteur complet : la première compilation est longue et peut
-nécessiter des dépendances système (voir [book.servo.org](https://book.servo.org)).
+Prérequis : Rust stable (`x86_64-pc-windows-msvc`), **Visual Studio Build Tools** (C++),
+CMake, Python 3.
+
+```powershell
+cargo build --release --locked
+.\target\release\servo-nav.exe
+```
+
+### Linux (Debian/Ubuntu)
 
 ```sh
-cargo build --release
+sudo apt-get install -y build-essential cmake python3 pkg-config m4 \
+  libfontconfig-dev libfreetype-dev libasound2-dev libxkbcommon-dev \
+  libdbus-1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxcb1-dev \
+  libxcursor-dev libxi-dev libxrandr-dev libxss-dev
+cargo build --release --locked
 ./target/release/servo-nav
 ```
 
+## Structure du dépôt
+
+| Chemin | Rôle |
+|---|---|
+| `src/main.rs` | point d'entrée : fournisseur cryptographique rustls, journalisation, boucle |
+| `src/app.rs` | état de l'application, onglets, intégration Servo (`WebView`, délégués) |
+| `src/ui.rs` | chrome du navigateur en `egui` (actions : nouvel onglet, navigation, zoom…) |
+| `src/adblock.rs` | liste de blocage et `AdBlockDelegate` |
+| `assets/blocklist.txt` | liste de blocage par défaut |
+| `docs/ui-mockup.svg` | maquette de l'interface |
+| `packaging/servo-nav.spec` | recette RPM |
+| `.github/workflows/` | CI (fmt, clippy, build Linux), Release RPM, Release Windows |
+
 ## Limites connues
 
-Servo ne supporte pas (encore) les extensions WebExtensions de Firefox ; le blocage de
-contenu est donc intégré au moteur plutôt que confié à des extensions.
+- Servo est un moteur jeune : certaines pages modernes ne s'affichent pas correctement, et
+  les **extensions WebExtensions** ne sont pas supportées — d'où le blocage intégré.
+- Le support Windows est compilé par la CI mais reste **expérimental** : aucune garantie de
+  stabilité graphique selon la carte et les pilotes OpenGL.
+- Pas de DRM (Widevine), pas de synchronisation de favoris, pas de lecteur PDF intégré.
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE). Servo est distribué sous la même licence ; les
+dépendances tierces conservent leurs licences respectives.
