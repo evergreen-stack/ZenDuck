@@ -124,13 +124,20 @@ pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
                 actions.push(UiAction::Navigate(address.clone()));
             }
             if !response.has_focus() {
-                if let Some(tab) = state.tabs.borrow().get(active) {
-                    if let Some(url) = tab.webview.url() {
-                        let url = url.to_string();
-                        if url != tab.address {
-                            if let Some(tab) = state.tabs.borrow_mut().get_mut(active) {
-                                tab.address = url;
-                            }
+                // Le `Ref` de `borrow()` vivrait jusqu'à la fin du bloc : le
+                // `borrow_mut()` ci-dessous paniquait alors sur « already
+                // borrowed ». On relâche l'emprunt avant de modifier.
+                let current = state
+                    .tabs
+                    .borrow()
+                    .get(active)
+                    .and_then(|tab| tab.webview.url())
+                    .map(|url| url.to_string());
+                if let Some(url) = current {
+                    let mut tabs = state.tabs.borrow_mut();
+                    if let Some(tab) = tabs.get_mut(active) {
+                        if tab.address != url {
+                            tab.address = url;
                         }
                     }
                 }

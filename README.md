@@ -50,10 +50,14 @@ Le même texte part sur la sortie d'erreur. Pour voir les journaux du moteur en 
 lancer depuis un terminal avec `RUST_LOG=info` (servo-nav installe le logger de Servo,
 qui lit cette variable).
 
-> **0.1.0 → 0.1.1.** L'exécutable Windows 0.1.0 paniquait une seconde après l'ouverture
-> de la fenêtre : `tracing_subscriber::fmt::init()` posait un logger global, puis
-> `Servo::setup_logging()` tentait le sien (`log::set_boxed_logger`) et abandonnait sur
-> « Failed to set logger ». L'initialisation concurrente a été retirée.
+Deux plantages corrigés en 0.1.1 :
+
+1. **Au démarrage** — `tracing_subscriber::fmt::init()` posait un logger global, puis
+   `Servo::setup_logging()` tentait le sien (`log::set_boxed_logger`) et paniquait sur
+   « Failed to set logger » : la fenêtre se fermait une seconde après son ouverture.
+2. **À la première navigation** — la barre d'adresse relisait l'URL du `WebView` en
+   gardant un emprunt `RefCell` immuable, puis modifiait `tabs` : panique
+   « already borrowed ». L'emprunt est maintenant relâché avant l'écriture.
 ## Compiler
 
 Le crate `servo` embarque le moteur complet (SpiderMonkey, WebRender, ANGLE) : la **première**
