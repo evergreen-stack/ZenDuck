@@ -249,7 +249,7 @@ impl AppState {
 
     /// Dessine une image : la page, puis l'interface par-dessus, puis
     /// présentation à l'écran.
-    pub fn peindre(&self) {
+    pub fn peindre(self: &Rc<Self>) {
         if self.peinture.get() {
             return;
         }
