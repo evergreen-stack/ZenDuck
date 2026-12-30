@@ -1,8 +1,45 @@
+//! Chrome du navigateur, peint à la main.
+//!
+//! Presque tout passe par le `Painter` — rectangles arrondis, icônes
+//! vectorielles, textes — plutôt que par des widgets d'egui : le rendu reste
+//! monochrome, aligné sur alonestars.com, et ne dépend pas du thème d'egui.
+//! Seul le champ d'adresse est un vrai widget, parce qu'il lui faut un curseur,
+//! une sélection et la saisie clavier.
+
 use std::rc::Rc;
 
-use egui::{RichText, TextEdit, Ui};
+use egui::{
+    Align, Align2, Color32, FontId, Frame, Margin, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, pos2, vec2,
+};
 
 use crate::app::AppState;
+
+pub const TAB_H: f32 = 36.0;
+pub const NAV_H: f32 = 46.0;
+/// Hauteur du chrome en points, convertie en pixels physiques par l'appelant.
+pub const CHROME_HEIGHT: f32 = TAB_H + NAV_H;
+
+const TAB_W: f32 = 210.0;
+const TAB_MIN_W: f32 = 112.0;
+const BTN: f32 = 30.0;
+const RADIUS: u8 = 7;
+const META_W: f32 = 168.0;
+const MENU_W: f32 = 218.0;
+const ROW_H: f32 = 30.0;
+
+// Palette relevée sur alonestars.com : noir, filets fins, gris.
+const BG: Color32 = Color32::from_rgb(0, 0, 0);
+const SURFACE: Color32 = Color32::from_rgb(13, 13, 15);
+const HOVER: Color32 = Color32::from_rgb(23, 23, 26);
+const FIELD: Color32 = Color32::from_rgb(11, 11, 13);
+const LINE: Color32 = Color32::from_rgb(38, 38, 42);
+const LINE_SOFT: Color32 = Color32::from_rgb(28, 28, 31);
+const LINE_FOCUS: Color32 = Color32::from_rgb(74, 74, 82);
+const TEXT: Color32 = Color32::from_rgb(232, 232, 234);
+const TEXT2: Color32 = Color32::from_rgb(163, 163, 171);
+const TEXT3: Color32 = Color32::from_rgb(99, 99, 108);
+const OFF: Color32 = Color32::from_rgb(58, 58, 64);
 
 pub enum UiAction {
     NewTab,
@@ -17,6 +54,67 @@ pub enum UiAction {
     Quit,
 }
 
+/// Point d'entrée : peint les deux rangées du chrome, applique les actions
+/// demandées et renvoie la hauteur occupée (en points).
+pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
+    let scale = state.window.scale_factor() as f32;
+    let rect = ui.max_rect();
+    let painter = ui.painter().clone();
+    let mut actions: Vec<UiAction> = Vec::new();
+
+    let strip = Rect::from_min_size(rect.min, vec2(rect.width(), TAB_H));
+    let nav = Rect::from_min_size(
+        pos2(rect.left(), rect.top() + TAB_H),
+        vec2(rect.width(), NAV_H),
+    );
+    painter.rect_filled(Rect::from_min_max(rect.min, nav.max), 0, BG);
+
+    shortcuts(state, ui, &mut actions);
+    tab_strip(state, ui, &painter, strip, &mut actions);
+    nav_bar(state, ui, &painter, nav, &mut actions);
+    menu(state, ui, &painter, nav, &mut actions);
+
+    state.apply_actions(actions);
+    CHROME_HEIGHT * scale
+}
+
+fn shortcuts(state: &Rc<AppState>, ui: &Ui, actions: &mut Vec<UiAction>) {
+    let cmd = ui.input(|i| i.modifiers.command);
+    let alt = ui.input(|i| i.modifiers.alt);
+    let pressed = |key: egui::Key| ui.input(|i| i.key_pressed(key));
+
+    if cmd && pressed(egui::Key::T) {
+        actions.push(UiAction::NewTab);
+    }
+    if cmd && pressed(egui::Key::W) {
+        actions.push(UiAction::CloseTab(*state.active.borrow()));
+    }
+    if cmd && pressed(egui::Key::L) {
+        state.focus_address.set(true);
+    }
+    if (cmd && pressed(egui::Key::R)) || pressed(egui::Key::F5) {
+        actions.push(UiAction::Reload);
+    }
+    if alt && pressed(egui::Key::ArrowLeft) {
+        actions.push(UiAction::Back);
+    }
+    if alt && pressed(egui::Key::ArrowRight) {
+        actions.push(UiAction::Forward);
+    }
+    if cmd && (pressed(egui::Key::Plus) || pressed(egui::Key::Equals)) {
+        actions.push(UiAction::Zoom(0.1));
+    }
+    if cmd && pressed(egui::Key::Minus) {
+        actions.push(UiAction::Zoom(-0.1));
+    }
+    if cmd && pressed(egui::Key::Num0) {
+        actions.push(UiAction::ZoomReset);
+    }
+    if pressed(egui::Key::Escape) {
+        state.menu_open.set(false);
+    }
+}
+
 fn truncate(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let truncated: String = chars.by_ref().take(max_chars).collect();
@@ -27,153 +125,511 @@ fn truncate(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn tab_label(state: &AppState, index: usize) -> String {
-    let tabs = state.tabs.borrow();
+fn tab_strip(
+    state: &Rc<AppState>,
+    ui: &Ui,
+    painter: &Painter,
+    strip: Rect,
+    actions: &mut Vec<UiAction>,
+) {
     let active = *state.active.borrow();
-    match tabs.get(index) {
-        Some(tab) => {
-            let title = tab
-                .webview
-                .page_title()
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| "Nouvel onglet".to_string());
-            let label = truncate(&title, 16);
-            if index == active {
-                label
-            } else {
-                format!("{label} ✕")
+    let tabs = state.tabs.borrow();
+    let count = tabs.len();
+
+    let usable = (strip.width() - 8.0 - BTN - META_W).max(80.0);
+    let tab_w = if count == 0 {
+        TAB_W
+    } else {
+        (usable / count as f32).clamp(TAB_MIN_W, TAB_W)
+    };
+    let top = strip.top() + 4.0;
+    let height = TAB_H - 8.0;
+    let mut x = strip.left() + 8.0;
+
+    for i in 0..count {
+        let tab_rect = Rect::from_min_size(pos2(x, top), vec2(tab_w, height));
+        x += tab_w + 2.0;
+
+        let tab = &tabs[i];
+        let is_active = i == active;
+        let id = ui.id().with(("tab", i));
+        let response = ui.interact(tab_rect, id, Sense::click());
+        let hovered = response.hovered();
+
+        if is_active {
+            painter.rect_filled(tab_rect, RADIUS, HOVER);
+            painter.rect_stroke(tab_rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
+        } else if hovered {
+            painter.rect_filled(tab_rect, RADIUS, SURFACE);
+        }
+
+        let close_zone = Rect::from_center_size(
+            pos2(tab_rect.right() - 14.0, tab_rect.center().y),
+            vec2(18.0, 18.0),
+        );
+        let show_close = is_active || hovered;
+        let label_left = tab_rect.left() + 11.0;
+        let label_right = tab_rect.right() - if show_close { 28.0 } else { 11.0 };
+
+        if tab.state.loading.get() {
+            painter.circle_filled(pos2(tab_rect.left() + 6.0, tab_rect.center().y), 1.8, TEXT2);
+        }
+
+        let title = tab.state.title.borrow().clone();
+        let title = if title.trim().is_empty() {
+            "Nouvel onglet".to_string()
+        } else {
+            title
+        };
+        let room = (label_right - label_left).max(8.0);
+        let max_chars = (room / 6.1) as usize;
+        let color = if is_active {
+            TEXT
+        } else if hovered {
+            TEXT2
+        } else {
+            TEXT3
+        };
+        painter.text(
+            pos2(label_left, tab_rect.center().y),
+            Align2::LEFT_CENTER,
+            truncate(&title, max_chars),
+            FontId::proportional(12.0),
+            color,
+        );
+
+        if show_close {
+            let close = ui.interact(close_zone, id.with("close"), Sense::click());
+            if close.hovered() {
+                painter.rect_filled(close_zone, 4, LINE);
+            }
+            icon_close(
+                painter,
+                close_zone.center(),
+                9.0,
+                if close.hovered() { TEXT } else { TEXT2 },
+            );
+            if close.clicked() {
+                actions.push(UiAction::CloseTab(i));
             }
         }
-        None => "✕".to_string(),
+
+        let in_close = response
+            .interact_pointer_pos()
+            .is_some_and(|p| close_zone.contains(p));
+        if response.clicked() && !(show_close && in_close) {
+            actions.push(UiAction::SelectTab(i));
+        }
+        if response.middle_clicked() {
+            actions.push(UiAction::CloseTab(i));
+        }
+    }
+
+    let plus_rect = Rect::from_min_size(pos2(x + 2.0, top), vec2(height, height));
+    if plus_rect.right() < strip.right() - META_W {
+        let plus = ui.interact(plus_rect, ui.id().with("tab-new"), Sense::click());
+        if plus.hovered() {
+            painter.rect_filled(plus_rect, RADIUS, SURFACE);
+        }
+        icon_plus(
+            painter,
+            plus_rect.center(),
+            11.0,
+            if plus.hovered() { TEXT } else { TEXT2 },
+        );
+        if plus.clicked() {
+            actions.push(UiAction::NewTab);
+        }
+        plus.on_hover_text("Nouvel onglet (Ctrl+T)");
+    }
+
+    meta(state, painter, strip);
+}
+
+/// Rappel discret, en monospace, de l'état du bloqueur et du moteur.
+fn meta(state: &Rc<AppState>, painter: &Painter, strip: Rect) {
+    let blocked = state.blocked.get();
+    let label = if blocked > 0 {
+        format!("{blocked} BLOQUÉES · SERVO 0.9")
+    } else {
+        "SERVO 0.9".to_string()
+    };
+    painter.text(
+        pos2(strip.right() - 12.0, strip.center().y),
+        Align2::RIGHT_CENTER,
+        label,
+        FontId::monospace(9.5),
+        TEXT3,
+    );
+}
+
+fn nav_bar(
+    state: &Rc<AppState>,
+    ui: &mut Ui,
+    painter: &Painter,
+    nav: Rect,
+    actions: &mut Vec<UiAction>,
+) {
+    painter.line_segment(
+        [
+            pos2(nav.left(), nav.bottom() - 0.5),
+            pos2(nav.right(), nav.bottom() - 0.5),
+        ],
+        Stroke::new(1.0, LINE_SOFT),
+    );
+
+    let (can_back, can_forward, loading, url) = {
+        let tabs = state.tabs.borrow();
+        match tabs.get(*state.active.borrow()) {
+            Some(tab) => (
+                tab.state.can_back.get(),
+                tab.state.can_forward.get(),
+                tab.state.loading.get(),
+                tab.state.url.borrow().clone(),
+            ),
+            None => (false, false, false, String::new()),
+        }
+    };
+
+    let cy = nav.center().y;
+    let mut x = nav.left() + 8.0;
+    let back_rect = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));
+    x += BTN + 2.0;
+    let forward_rect = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));
+    x += BTN + 2.0;
+    let reload_rect = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));
+    x += BTN + 8.0;
+
+    let back = IconButton {
+        rect: back_rect,
+        id: ui.id().with("back"),
+        enabled: can_back,
+        tooltip: "Précédent (Alt+←)",
+        icon: icon_back,
+    };
+    if icon_button(ui, painter, back) {
+        actions.push(UiAction::Back);
+    }
+    let forward = IconButton {
+        rect: forward_rect,
+        id: ui.id().with("forward"),
+        enabled: can_forward,
+        tooltip: "Suivant (Alt+→)",
+        icon: icon_forward,
+    };
+    if icon_button(ui, painter, forward) {
+        actions.push(UiAction::Forward);
+    }
+    let reload = IconButton {
+        rect: reload_rect,
+        id: ui.id().with("reload"),
+        enabled: true,
+        tooltip: "Recharger (Ctrl+R)",
+        icon: icon_reload,
+    };
+    if icon_button(ui, painter, reload) {
+        actions.push(UiAction::Reload);
+    }
+
+    let menu_rect = Rect::from_center_size(pos2(nav.right() - 8.0 - BTN / 2.0, cy), vec2(BTN, BTN));
+    let field = Rect::from_min_max(
+        pos2(x, cy - 15.0),
+        pos2(menu_rect.left() - 8.0, cy + 15.0),
+    );
+
+    let field_id = ui.id().with("address");
+    if state.focus_address.get() {
+        ui.memory_mut(|memory| memory.request_focus(field_id));
+        state.focus_address.set(false);
+    }
+    let focused = ui.memory(|memory| memory.has_focus(field_id));
+
+    painter.rect_filled(field, RADIUS, if focused { SURFACE } else { FIELD });
+    painter.rect_stroke(
+        field,
+        RADIUS,
+        Stroke::new(1.0, if focused { LINE_FOCUS } else { LINE }),
+        StrokeKind::Inside,
+    );
+
+    let inner = Rect::from_min_max(
+        pos2(field.left() + 10.0, field.top() + 2.0),
+        pos2(field.right() - 10.0, field.bottom() - 2.0),
+    );
+    let active = *state.active.borrow();
+    let mut submitted: Option<String> = None;
+    {
+        let mut tabs = state.tabs.borrow_mut();
+        if let Some(tab) = tabs.get_mut(active) {
+            if !focused && tab.edit != url {
+                tab.edit = url;
+            }
+            let response = ui
+                .scope_builder(
+                    UiBuilder::new()
+                        .max_rect(inner)
+                        .layout(egui::Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut tab.edit)
+                                .id(field_id)
+                                .frame(Frame::NONE)
+                                .margin(Margin::ZERO)
+                                .font(FontId::proportional(12.5))
+                                .text_color(if focused { TEXT } else { TEXT2 })
+                                .hint_text("Rechercher ou saisir une adresse")
+                                .desired_width(f32::INFINITY)
+                                .vertical_align(Align::Center),
+                        )
+                    },
+                )
+                .inner;
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                submitted = Some(tab.edit.clone());
+            }
+        }
+    }
+    if let Some(location) = submitted {
+        actions.push(UiAction::Navigate(location));
+    }
+
+    let menu_open = state.menu_open.get();
+    let menu_response = ui.interact(menu_rect, ui.id().with("menu"), Sense::click());
+    if menu_open || menu_response.hovered() {
+        painter.rect_filled(menu_rect, RADIUS, SURFACE);
+    }
+    icon_menu(
+        painter,
+        menu_rect.center(),
+        14.0,
+        if menu_open || menu_response.hovered() {
+            TEXT
+        } else {
+            TEXT2
+        },
+    );
+    if menu_response.clicked() {
+        state.menu_open.set(!menu_open);
+    }
+    menu_response.on_hover_text("Menu");
+
+    if loading {
+        let clip = painter.with_clip_rect(nav);
+        let width = (nav.width() * 0.3).min(260.0);
+        let travel = nav.width() + width;
+        let phase = (ui.input(|i| i.time) as f32 * 0.42).rem_euclid(1.0);
+        let left = nav.left() - width + phase * travel;
+        clip.rect_filled(
+            Rect::from_min_size(pos2(left, nav.bottom() - 2.0), vec2(width, 2.0)),
+            1,
+            TEXT2,
+        );
     }
 }
 
-pub fn chrome(state: &Rc<AppState>, ui: &mut Ui) -> f32 {
-    let scale = state.window.scale_factor() as f32;
-    let mut actions: Vec<UiAction> = Vec::new();
+fn menu(state: &Rc<AppState>, ui: &Ui, painter: &Painter, nav: Rect, actions: &mut Vec<UiAction>) {
+    if !state.menu_open.get() {
+        return;
+    }
+    let items = [
+        ("Nouvel onglet", "Ctrl+T", UiAction::NewTab),
+        ("Recharger", "Ctrl+R", UiAction::Reload),
+        ("Zoom avant", "Ctrl++", UiAction::Zoom(0.1)),
+        ("Zoom arrière", "Ctrl+-", UiAction::Zoom(-0.1)),
+        ("Zoom à 100 %", "Ctrl+0", UiAction::ZoomReset),
+        ("Quitter", "", UiAction::Quit),
+    ];
+    let rows = items.len();
+    let height = 8.0 + ROW_H * rows as f32;
+    let panel = Rect::from_min_size(
+        pos2(nav.right() - 8.0 - MENU_W, nav.bottom() + 6.0),
+        vec2(MENU_W, height),
+    );
+    painter.rect_filled(panel, RADIUS, SURFACE);
+    painter.rect_stroke(panel, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
 
-    let tab_strip = egui::Panel::top("tab_strip")
-        .resizable(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(2.0);
-                let count = state.tabs.borrow().len();
-                for i in 0..count {
-                    let label = tab_label(state, i);
-                    let active = i == *state.active.borrow();
-                    let fill = if active {
-                        egui::Color32::from_gray(48)
-                    } else {
-                        egui::Color32::TRANSPARENT
-                    };
-                    let button = egui::Button::new(label).frame(false).fill(fill);
-                    let response = ui.add(button);
-                    if response.clicked() {
-                        actions.push(UiAction::SelectTab(i));
-                    }
-                    if !active && (response.secondary_clicked() || response.middle_clicked()) {
-                        actions.push(UiAction::CloseTab(i));
-                    }
-                }
-                if ui.button("+").clicked() {
-                    actions.push(UiAction::NewTab);
-                }
-            });
-        });
-
-    let nav_bar = egui::Panel::top("nav_bar").resizable(false).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (can_back, can_forward) = {
-                let tabs = state.tabs.borrow();
-                let active = *state.active.borrow();
-                tabs.get(active)
-                    .map(|tab| (tab.webview.can_go_back(), tab.webview.can_go_forward()))
-                    .unwrap_or((false, false))
-            };
-            if ui.add_enabled(can_back, egui::Button::new("←")).clicked() {
-                actions.push(UiAction::Back);
-            }
-            if ui
-                .add_enabled(can_forward, egui::Button::new("→"))
-                .clicked()
-            {
-                actions.push(UiAction::Forward);
-            }
-            if ui.button("⟳").clicked() {
-                actions.push(UiAction::Reload);
-            }
-
-            let active = *state.active.borrow();
-            let mut address = state
-                .tabs
-                .borrow()
-                .get(active)
-                .map(|tab| tab.address.clone())
-                .unwrap_or_default();
-            let response = ui.add(
-                TextEdit::singleline(&mut address)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Rechercher ou saisir une adresse"),
+    for (i, (label, shortcut, action)) in items.into_iter().enumerate() {
+        let row = Rect::from_min_size(
+            pos2(panel.left() + 4.0, panel.top() + 4.0 + ROW_H * i as f32),
+            vec2(MENU_W - 8.0, ROW_H),
+        );
+        if i + 1 == rows {
+            painter.line_segment(
+                [
+                    pos2(row.left() + 6.0, row.top() - 2.0),
+                    pos2(row.right() - 6.0, row.top() - 2.0),
+                ],
+                Stroke::new(1.0, LINE_SOFT),
             );
-            if response.changed() {
-                if let Some(tab) = state.tabs.borrow_mut().get_mut(active) {
-                    tab.address = address.clone();
-                }
-            }
-            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                actions.push(UiAction::Navigate(address.clone()));
-            }
-            if !response.has_focus() {
-                // Le `Ref` de `borrow()` vivrait jusqu'à la fin du bloc : le
-                // `borrow_mut()` ci-dessous paniquait alors sur « already
-                // borrowed ». On relâche l'emprunt avant de modifier.
-                let current = state
-                    .tabs
-                    .borrow()
-                    .get(active)
-                    .and_then(|tab| tab.webview.url())
-                    .map(|url| url.to_string());
-                if let Some(url) = current {
-                    let mut tabs = state.tabs.borrow_mut();
-                    if let Some(tab) = tabs.get_mut(active) {
-                        if tab.address != url {
-                            tab.address = url;
-                        }
-                    }
-                }
-            }
+        }
+        let response = ui.interact(row, ui.id().with(("menu-item", i)), Sense::click());
+        if response.hovered() {
+            painter.rect_filled(row, 5, HOVER);
+        }
+        painter.text(
+            pos2(row.left() + 10.0, row.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(12.0),
+            if response.hovered() { TEXT } else { TEXT2 },
+        );
+        if !shortcut.is_empty() {
+            painter.text(
+                pos2(row.right() - 10.0, row.center().y),
+                Align2::RIGHT_CENTER,
+                shortcut,
+                FontId::monospace(9.5),
+                TEXT3,
+            );
+        }
+        if response.clicked() {
+            actions.push(action);
+            state.menu_open.set(false);
+            break;
+        }
+    }
 
-            ui.menu_button(RichText::new("☰").strong(), |ui| {
-                if ui.button("Nouvel onglet").clicked() {
-                    actions.push(UiAction::NewTab);
-                    ui.close();
-                }
-                if ui.button("Recharger la page").clicked() {
-                    actions.push(UiAction::Reload);
-                    ui.close();
-                }
-                if ui.button("Zoom avant").clicked() {
-                    actions.push(UiAction::Zoom(0.1));
-                    ui.close();
-                }
-                if ui.button("Zoom arrière").clicked() {
-                    actions.push(UiAction::Zoom(-0.1));
-                    ui.close();
-                }
-                if ui.button("Zoom à 100 %").clicked() {
-                    actions.push(UiAction::ZoomReset);
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Quitter").clicked() {
-                    actions.push(UiAction::Quit);
-                    ui.close();
-                }
-            });
-        });
-    });
+    if ui.input(|i| i.pointer.any_click()) {
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            if !panel.contains(pos) && !nav.contains(pos) {
+                state.menu_open.set(false);
+            }
+        }
+    }
+}
 
-    state.apply_actions(actions);
+/// Bouton d'icône du chrome : un rect, une action, une infobulle.
+struct IconButton {
+    rect: Rect,
+    id: egui::Id,
+    enabled: bool,
+    tooltip: &'static str,
+    icon: fn(&Painter, Pos2, f32, Color32),
+}
 
-    (tab_strip.response.rect.height() + nav_bar.response.rect.height()) * scale
+fn icon_button(ui: &Ui, painter: &Painter, button: IconButton) -> bool {
+    let response = ui.interact(button.rect, button.id, Sense::click());
+    let hovered = button.enabled && response.hovered();
+    if hovered {
+        painter.rect_filled(button.rect, RADIUS, SURFACE);
+    }
+    let tint = if !button.enabled {
+        OFF
+    } else if hovered {
+        TEXT
+    } else {
+        TEXT2
+    };
+    (button.icon)(painter, button.rect.center(), 16.0, tint);
+    let clicked = button.enabled && response.clicked();
+    if button.enabled {
+        response.on_hover_text(button.tooltip);
+    }
+    clicked
+}
+
+// ── Icônes ────────────────────────────────────────────────────────────────
+// Dessinées au trait plutôt qu'écrites en caractères : aucune dépendance à la
+// couverture d'une police, et un rendu identique partout.
+
+fn icon_back(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.5, color);
+    let left = c.x - s * 0.3;
+    let right = c.x + s * 0.24;
+    painter.line_segment([pos2(right, c.y), pos2(left, c.y)], stroke);
+    painter.line_segment(
+        [pos2(left + s * 0.16, c.y - s * 0.22), pos2(left, c.y)],
+        stroke,
+    );
+    painter.line_segment(
+        [pos2(left, c.y), pos2(left + s * 0.16, c.y + s * 0.22)],
+        stroke,
+    );
+}
+
+fn icon_forward(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.5, color);
+    let left = c.x - s * 0.24;
+    let right = c.x + s * 0.3;
+    painter.line_segment([pos2(left, c.y), pos2(right, c.y)], stroke);
+    painter.line_segment(
+        [pos2(right - s * 0.16, c.y - s * 0.22), pos2(right, c.y)],
+        stroke,
+    );
+    painter.line_segment(
+        [pos2(right, c.y), pos2(right - s * 0.16, c.y + s * 0.22)],
+        stroke,
+    );
+}
+
+fn icon_reload(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let radius = s * 0.3;
+    let start = 0.9_f32;
+    let sweep = std::f32::consts::TAU - 1.3;
+    let mut points = Vec::with_capacity(25);
+    for i in 0..=24 {
+        let angle = start + sweep * (i as f32 / 24.0);
+        points.push(pos2(
+            c.x + radius * angle.cos(),
+            c.y + radius * angle.sin(),
+        ));
+    }
+    let stroke = Stroke::new(1.5, color);
+    painter.add(Shape::line(points, stroke));
+
+    let angle = start + sweep;
+    let tip = pos2(c.x + radius * angle.cos(), c.y + radius * angle.sin());
+    let tangent = vec2(-angle.sin(), angle.cos());
+    let normal = vec2(tangent.y, -tangent.x);
+    let head = tip - tangent * (s * 0.26);
+    painter.add(Shape::convex_polygon(
+        vec![
+            tip,
+            head + normal * (s * 0.15),
+            head - normal * (s * 0.15),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+fn icon_menu(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.4, color);
+    for offset in [-0.32_f32, 0.0, 0.32] {
+        let y = c.y + s * offset;
+        painter.line_segment(
+            [pos2(c.x - s * 0.36, y), pos2(c.x + s * 0.36, y)],
+            stroke,
+        );
+    }
+}
+
+fn icon_close(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.3, color);
+    painter.line_segment(
+        [
+            pos2(c.x - s * 0.5, c.y - s * 0.5),
+            pos2(c.x + s * 0.5, c.y + s * 0.5),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            pos2(c.x + s * 0.5, c.y - s * 0.5),
+            pos2(c.x - s * 0.5, c.y + s * 0.5),
+        ],
+        stroke,
+    );
+}
+
+fn icon_plus(painter: &Painter, c: Pos2, s: f32, color: Color32) {
+    let stroke = Stroke::new(1.4, color);
+    painter.line_segment(
+        [pos2(c.x - s * 0.6, c.y), pos2(c.x + s * 0.6, c.y)],
+        stroke,
+    );
+    painter.line_segment(
+        [pos2(c.x, c.y - s * 0.6), pos2(c.x, c.y + s * 0.6)],
+        stroke,
+    );
 }

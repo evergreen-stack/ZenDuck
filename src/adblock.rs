@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use http::StatusCode;
 use servo::{ServoDelegate, WebResourceLoad, WebResourceResponse};
@@ -78,6 +80,8 @@ fn user_blocklist_path() -> Option<PathBuf> {
 
 pub struct AdBlockDelegate {
     pub list: AdBlockList,
+    /// Requêtes interceptées depuis le lancement, affichées par l'interface.
+    pub counter: Rc<Cell<u64>>,
 }
 
 impl ServoDelegate for AdBlockDelegate {
@@ -87,6 +91,7 @@ impl ServoDelegate for AdBlockDelegate {
             Err(_) => return,
         };
         if self.list.is_blocked(&url) {
+            self.counter.set(self.counter.get().saturating_add(1));
             tracing::debug!(%url, "blocked by adblock");
             let response = WebResourceResponse::new(url).status_code(StatusCode::FORBIDDEN);
             load.intercept(response).finish();

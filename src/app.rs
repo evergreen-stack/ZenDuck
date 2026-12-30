@@ -4,10 +4,10 @@ use std::rc::Rc;
 use egui_glow::EguiGlow;
 use euclid::Scale;
 use servo::{
-    Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
-    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
-    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta,
-    WheelEvent, WheelMode, WindowRenderingContext,
+    Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus,
+    Location, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent,
+    NamedKey, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate,
+    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -72,6 +72,11 @@ fn install_fonts(ctx: &egui::Context) {
         .or_default()
         .insert(0, "IBM Plex Mono".to_owned());
     ctx.set_fonts(fonts);
+
+    ctx.style_mut(|style| {
+        style.visuals.selection.bg_fill = egui::Color32::from_rgb(0x2c, 0x2c, 0x33);
+        style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+    });
 }
 
 #[derive(Clone)]
@@ -92,9 +97,86 @@ impl EventLoopWaker for Waker {
     }
 }
 
+/// Tout ce que l'interface affiche d'un onglet, entretenu par les
+/// notifications de Servo plutôt que relu à chaque image : `page_title()` et
+/// `url()` renvoyaient une copie par image et par onglet.
+pub struct TabState {
+    pub title: RefCell<String>,
+    pub url: RefCell<String>,
+    pub loading: Cell<bool>,
+    pub can_back: Cell<bool>,
+    pub can_forward: Cell<bool>,
+}
+
+impl TabState {
+    fn new(url: String) -> Rc<Self> {
+        Rc::new(Self {
+            title: RefCell::new(String::new()),
+            url: RefCell::new(url),
+            loading: Cell::new(false),
+            can_back: Cell::new(false),
+            can_forward: Cell::new(false),
+        })
+    }
+}
+
+/// Un délégué par vue : les notifications arrivent avec le `WebView` concerné,
+/// inutile de comparer les vues entre elles pour retrouver l'onglet.
+struct TabDelegate {
+    state: Rc<TabState>,
+    waker: Waker,
+}
+
+impl TabDelegate {
+    fn touch(&self) {
+        self.waker.wake();
+    }
+}
+
+impl WebViewDelegate for TabDelegate {
+    fn notify_new_frame_ready(&self, _: WebView) {
+        self.touch();
+    }
+
+    fn notify_url_changed(&self, _: WebView, url: Url) {
+        *self.state.url.borrow_mut() = url.to_string();
+        self.touch();
+    }
+
+    fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
+        *self.state.title.borrow_mut() = title.unwrap_or_default();
+        self.touch();
+    }
+
+    fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
+        self.state
+            .loading
+            .set(matches!(status, LoadStatus::Started | LoadStatus::HeadParsed));
+        self.touch();
+    }
+
+    fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
+        self.state.can_back.set(current > 0);
+        self.state.can_forward.set(current + 1 < entries.len());
+        self.touch();
+    }
+
+    fn notify_crashed(&self, _: WebView, reason: String, backtrace: Option<String>) {
+        tracing::error!(
+            %reason,
+            backtrace = backtrace.unwrap_or_default(),
+            "le moteur a signalé une panique de la vue"
+        );
+        self.touch();
+    }
+}
+
 pub struct Tab {
     pub webview: WebView,
-    pub address: String,
+    pub state: Rc<TabState>,
+    /// Contenu éditable de la barre d'adresse : suit l'URL tant que le champ
+    /// n'a pas le focus, sinon il garde la saisie en cours.
+    pub edit: String,
 }
 
 pub struct AppState {
@@ -108,6 +190,13 @@ pub struct AppState {
     pub modifiers: RefCell<ModifiersState>,
     pub last_cursor: RefCell<Option<(f64, f64)>>,
     pub quit: Cell<bool>,
+    /// Requêtes interceptées par le bloqueur, affichées dans la barre d'onglets.
+    pub blocked: Rc<Cell<u64>>,
+    /// Vrai quand un raccourci demande le focus sur la barre d'adresse.
+    pub focus_address: Cell<bool>,
+    pub menu_open: Cell<bool>,
+    title_shown: RefCell<String>,
+    waker: Waker,
 }
 
 impl AppState {
@@ -120,24 +209,36 @@ impl AppState {
 
     pub fn new_tab(self: &Rc<Self>, location: &str) {
         let url = parse_location(location);
+        let state = TabState::new(url.to_string());
         let webview = WebViewBuilder::new(&self.servo, self.rendering_context.clone())
             .url(url.clone())
             .hidpi_scale_factor(Scale::new(self.window.scale_factor() as f32))
-            .delegate(self.clone())
+            .delegate(Rc::new(TabDelegate {
+                state: state.clone(),
+                waker: self.waker.clone(),
+            }))
             .build();
         webview.resize(self.content_size());
         webview.set_focused(true);
         self.tabs.borrow_mut().push(Tab {
             webview,
-            address: url.to_string(),
+            state,
+            edit: url.to_string(),
         });
         let last = self.tabs.borrow().len() - 1;
         *self.active.borrow_mut() = last;
+        self.sync_focus();
         self.window.request_redraw();
     }
 
     pub fn close_tab(self: &Rc<Self>, index: usize) {
-        self.tabs.borrow_mut().remove(index);
+        {
+            let mut tabs = self.tabs.borrow_mut();
+            if index >= tabs.len() {
+                return;
+            }
+            tabs.remove(index);
+        }
         let count = self.tabs.borrow().len();
         if count == 0 {
             self.new_tab(HOME_URL);
@@ -149,7 +250,7 @@ impl AppState {
         self.window.request_redraw();
     }
 
-    fn sync_focus(&self) {
+    pub fn sync_focus(&self) {
         let active = *self.active.borrow();
         for (i, tab) in self.tabs.borrow().iter().enumerate() {
             tab.webview.set_focused(i == active);
@@ -162,65 +263,79 @@ impl AppState {
                 UiAction::NewTab => self.new_tab(HOME_URL),
                 UiAction::CloseTab(i) => self.close_tab(i),
                 UiAction::SelectTab(i) => {
-                    *self.active.borrow_mut() = i;
-                    self.sync_focus();
-                    self.window.request_redraw();
+                    let count = self.tabs.borrow().len();
+                    if i < count {
+                        *self.active.borrow_mut() = i;
+                        self.sync_focus();
+                        self.window.request_redraw();
+                    }
                 }
                 UiAction::Navigate(location) => {
                     let url = parse_location(&location);
                     let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
-                        tab.webview.load(url);
+                    let mut tabs = self.tabs.borrow_mut();
+                    if let Some(tab) = tabs.get_mut(active) {
+                        tab.webview.load(url.clone());
+                        tab.edit = url.to_string();
                     }
-                    if let Some(tab) = self.tabs.borrow_mut().get_mut(active) {
-                        tab.address = location;
-                    }
-                    self.window.request_redraw();
                 }
                 UiAction::Back => {
-                    let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
+                    self.with_active_tab(|tab| {
                         if tab.webview.can_go_back() {
                             tab.webview.go_back(1);
                         }
-                    }
+                    });
                 }
                 UiAction::Forward => {
-                    let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
+                    self.with_active_tab(|tab| {
                         if tab.webview.can_go_forward() {
                             tab.webview.go_forward(1);
                         }
-                    }
+                    });
                 }
                 UiAction::Reload => {
-                    let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
-                        tab.webview.reload();
-                    }
+                    self.with_active_tab(|tab| tab.webview.reload());
                 }
                 UiAction::Zoom(delta) => {
-                    let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
+                    self.with_active_tab(|tab| {
                         let zoom = (tab.webview.page_zoom() + delta).clamp(0.5, 3.0);
                         tab.webview.set_page_zoom(zoom);
-                    }
+                    });
                 }
                 UiAction::ZoomReset => {
-                    let active = *self.active.borrow();
-                    if let Some(tab) = self.tabs.borrow().get(active) {
-                        tab.webview.set_page_zoom(1.0);
-                    }
+                    self.with_active_tab(|tab| tab.webview.set_page_zoom(1.0));
                 }
                 UiAction::Quit => self.quit.set(true),
             }
         }
-    }
-}
-
-impl WebViewDelegate for AppState {
-    fn notify_new_frame_ready(&self, _: WebView) {
         self.window.request_redraw();
+    }
+
+    fn with_active_tab(&self, apply: impl FnOnce(&Tab)) {
+        let active = *self.active.borrow();
+        if let Some(tab) = self.tabs.borrow().get(active) {
+            apply(tab);
+        }
+    }
+
+    fn update_window_title(&self) {
+        let active = *self.active.borrow();
+        let title = {
+            let tabs = self.tabs.borrow();
+            let Some(tab) = tabs.get(active) else {
+                return;
+            };
+            let raw = tab.state.title.borrow().clone();
+            if raw.trim().is_empty() {
+                "servo-nav".to_string()
+            } else {
+                format!("{raw} — servo-nav")
+            }
+        };
+        if *self.title_shown.borrow() != title {
+            self.window.set_title(&title);
+            *self.title_shown.borrow_mut() = title;
+        }
     }
 }
 
@@ -256,7 +371,11 @@ impl ApplicationHandler<WakerEvent> for App {
             servo.setup_logging();
             let blocklist = AdBlockList::load();
             tracing::info!(count = blocklist.len(), "adblock list loaded");
-            servo.set_delegate(Rc::new(AdBlockDelegate { list: blocklist }));
+            let blocked = Rc::new(Cell::new(0));
+            servo.set_delegate(Rc::new(AdBlockDelegate {
+                list: blocklist,
+                counter: blocked.clone(),
+            }));
 
             let egui = EguiGlow::new(
                 event_loop,
@@ -274,10 +393,15 @@ impl ApplicationHandler<WakerEvent> for App {
                 egui: RefCell::new(egui),
                 tabs: RefCell::new(Vec::new()),
                 active: RefCell::new(0),
-                chrome_height: RefCell::new(64.0),
+                chrome_height: RefCell::new(ui::CHROME_HEIGHT),
                 modifiers: RefCell::new(ModifiersState::default()),
                 last_cursor: RefCell::new(None),
                 quit: Cell::new(false),
+                blocked,
+                focus_address: Cell::new(false),
+                menu_open: Cell::new(false),
+                title_shown: RefCell::new(String::new()),
+                waker: waker.clone(),
             });
             state.new_tab(HOME_URL);
             *self = Self::Running(state);
@@ -287,6 +411,7 @@ impl ApplicationHandler<WakerEvent> for App {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
             state.servo.spin_event_loop();
+            state.window.request_redraw();
         }
     }
 
@@ -324,23 +449,27 @@ impl ApplicationHandler<WakerEvent> for App {
                     egui.paint(&state.window);
                 }
                 state.rendering_context.present();
-                let active = *state.active.borrow();
-                if let Some(tab) = state.tabs.borrow().get(active) {
-                    tab.webview.resize(state.content_size());
-                    let title = tab
-                        .webview
-                        .page_title()
-                        .unwrap_or_else(|| "servo-nav".to_string());
-                    state.window.set_title(&format!("{title} — servo-nav"));
+                let size = state.content_size();
+                {
+                    let tabs = state.tabs.borrow();
+                    let active = *state.active.borrow();
+                    if let Some(tab) = tabs.get(active) {
+                        tab.webview.resize(size);
+                    }
                 }
+                state.update_window_title();
                 if state.quit.get() {
                     event_loop.exit();
                 }
             }
             WindowEvent::Resized(_) => {
-                let active = *state.active.borrow();
-                if let Some(tab) = state.tabs.borrow().get(active) {
-                    tab.webview.resize(state.content_size());
+                let size = state.content_size();
+                {
+                    let tabs = state.tabs.borrow();
+                    let active = *state.active.borrow();
+                    if let Some(tab) = tabs.get(active) {
+                        tab.webview.resize(size);
+                    }
                 }
                 state.window.request_redraw();
             }
