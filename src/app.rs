@@ -32,8 +32,9 @@ pub const INTERVALLE_IMAGE: std::time::Duration = std::time::Duration::from_mill
 
 /// Cadence de repos : passé une seconde sans entrée ni chargement, le moteur
 /// redemande encore une image soixante fois par seconde alors que rien ne
-/// bouge. On descend à vingt images par seconde pour ne pas chauffer pour rien.
-pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_millis(50);
+/// bouge. On descend à cinq images par seconde pour ne pas chauffer pour rien :
+/// toute entrée remet la pleine cadence avant que l'image suivante ne serve.
+pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Durée pendant laquelle une entrée garde la cadence pleine.
 const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
@@ -249,6 +250,8 @@ pub struct AppState {
     image_due: Rc<Cell<bool>>,
     /// Date de la dernière image, pour respecter l’intervalle minimal.
     derniere_image: Cell<Option<std::time::Instant>>,
+    /// L'interface a changé : il faut la remettre en page avant de la dessiner.
+    ui_change: Cell<bool>,
     /// Dernière activité (entrée, navigation, redimensionnement).
     derniere_activite: Cell<std::time::Instant>,
 }
@@ -287,6 +290,7 @@ impl AppState {
     }
 
     pub fn demander_redessin(&self) {
+        self.ui_change.set(true);
         self.besoin.set(true);
         self.window.request_redraw();
     }
@@ -310,10 +314,15 @@ impl AppState {
         }
         {
             let mut egui = self.egui.borrow_mut();
-            egui.run(&self.window, |ui| {
-                let chrome = ui::chrome(self, ui);
-                *self.chrome_height.borrow_mut() = chrome;
-            });
+            // La mise en page d'egui coûte cher : on ne la refait que lorsque
+            // l'interface a changé, sinon on redessine les formes déjà prêtes.
+            if self.ui_change.get() {
+                egui.run(&self.window, |ui| {
+                    let chrome = ui::chrome(self, ui);
+                    *self.chrome_height.borrow_mut() = chrome;
+                });
+                self.ui_change.set(false);
+            }
             egui.paint(&self.window);
         }
         if self.temoin {
@@ -588,6 +597,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 besoin: Cell::new(false),
                 image_due: Rc::new(Cell::new(false)),
                 derniere_image: Cell::new(None),
+                ui_change: Cell::new(true),
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
