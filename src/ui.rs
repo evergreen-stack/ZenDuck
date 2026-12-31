@@ -202,7 +202,7 @@ fn tab_strip(
         .input(|i| i.pointer.latest_pos())
         .is_some_and(|p| track.contains(p));
     if survole {
-        let delta = ui.input(|i| i.raw_scroll_delta);
+        let delta = ui.input(|i| i.smooth_scroll_delta);
         let pas = if delta.x.abs() > delta.y.abs() {
             delta.x
         } else {
