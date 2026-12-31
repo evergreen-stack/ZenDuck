@@ -191,23 +191,66 @@ fn tab_strip(
     };
     let top = strip.top() + 4.0;
     let height = TAB_H - 8.0;
-    let mut x = strip.left() + 8.0;
+
+    // Partie visible de la rangée : au-delà, les onglets défilent.
+    let track = Rect::from_min_size(pos2(strip.left() + 8.0, top), vec2(usable, height));
+    let total = count as f32 * (tab_w + 2.0);
+    let max_scroll = (total - track.width()).max(0.0);
+
+    // Molette au-dessus de la rangée : elle la fait défiler au lieu de la page.
+    let survole = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| track.contains(p));
+    if survole {
+        let delta = ui.input(|i| i.raw_scroll_delta);
+        let pas = if delta.x.abs() > delta.y.abs() {
+            delta.x
+        } else {
+            delta.y
+        };
+        if pas != 0.0 {
+            state.tab_scroll.set((state.tab_scroll.get() - pas).clamp(0.0, max_scroll));
+        }
+    }
+
+    // Un onglet qu'on vient d'ouvrir, de fermer ou de choisir ne doit pas
+    // rester hors champ : la rangée se décale juste ce qu'il faut.
+    if state.reveal_tab.get() {
+        let left = active as f32 * (tab_w + 2.0);
+        let right = left + tab_w;
+        let mut scroll = state.tab_scroll.get();
+        if left < scroll {
+            scroll = left;
+        } else if right > scroll + track.width() {
+            scroll = right - track.width();
+        }
+        state.tab_scroll.set(scroll.clamp(0.0, max_scroll));
+        state.reveal_tab.set(false);
+    }
+    let scroll = state.tab_scroll.get().clamp(0.0, max_scroll);
+    state.tab_scroll.set(scroll);
+    let clipped = painter.with_clip_rect(track);
 
     for i in 0..count {
-        let tab_rect = Rect::from_min_size(pos2(x, top), vec2(tab_w, height));
-        x += tab_w + 2.0;
+        let tab_rect = Rect::from_min_size(
+            pos2(track.left() + i as f32 * (tab_w + 2.0) - scroll, top),
+            vec2(tab_w, height),
+        );
+        if tab_rect.right() < track.left() || tab_rect.left() >= track.right() {
+            continue;
+        }
+        // Le dessin et le clic s'arrêtent au bord de la partie visible.
+        let hit = tab_rect.intersect(track);
 
         let tab = &tabs[i];
         let is_active = i == active;
         let id = ui.scope_id().with(("tab", i));
-        let response = ui.interact(tab_rect, id, Sense::click());
+        let response = ui.interact(hit, id, Sense::click());
         let hovered = response.hovered();
 
         if is_active {
-            painter.rect_filled(tab_rect, RADIUS, HOVER);
-            painter.rect_stroke(tab_rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
+            clipped.rect_filled(tab_rect, RADIUS, HOVER);
+            clipped.rect_stroke(tab_rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
         } else if hovered {
-            painter.rect_filled(tab_rect, RADIUS, SURFACE);
+            clipped.rect_filled(tab_rect, RADIUS, SURFACE);
         }
 
         let close_zone = Rect::from_center_size(
@@ -219,7 +262,7 @@ fn tab_strip(
         let label_right = tab_rect.right() - if show_close { 28.0 } else { 11.0 };
 
         if tab.state.loading.get() {
-            painter.circle_filled(pos2(tab_rect.left() + 6.0, tab_rect.center().y), 1.8, TEXT2);
+            clipped.circle_filled(pos2(tab_rect.left() + 6.0, tab_rect.center().y), 1.8, TEXT2);
         }
 
         let title = tab.state.title.borrow().clone();
@@ -237,7 +280,7 @@ fn tab_strip(
         } else {
             TEXT3
         };
-        painter.text(
+        clipped.text(
             pos2(label_left, tab_rect.center().y),
             Align2::LEFT_CENTER,
             truncate(&title, max_chars),
@@ -246,12 +289,13 @@ fn tab_strip(
         );
 
         if show_close {
-            let close = ui.interact(close_zone, id.with("close"), Sense::click());
+            let close_hit = close_zone.intersect(track);
+            let close = ui.interact(close_hit, id.with("close"), Sense::click());
             if close.hovered() {
-                painter.rect_filled(close_zone, 4, LINE);
+                clipped.rect_filled(close_hit, 4, LINE);
             }
             icon_close(
-                painter,
+                &clipped,
                 close_zone.center(),
                 9.0,
                 if close.hovered() { TEXT } else { TEXT2 },
@@ -272,7 +316,10 @@ fn tab_strip(
         }
     }
 
-    let plus_rect = Rect::from_min_size(pos2(x + 2.0, top), vec2(height, height));
+    // « + » : il suit les onglets tant qu'ils tiennent, puis reste collé au bord
+    // droit de la partie visible — la rangée défile sous lui.
+    let plus_x = track.left() + (total - scroll).min(track.width()) + 2.0;
+    let plus_rect = Rect::from_min_size(pos2(plus_x, top), vec2(height, height));
     if plus_rect.right() < strip.right() - META_W {
         let plus = ui.interact(plus_rect, ui.scope_id().with("tab-new"), Sense::click());
         if plus.hovered() {
@@ -290,9 +337,17 @@ fn tab_strip(
         plus.on_hover_text("Nouvel onglet (Ctrl+T)");
     }
 
+    // Bords en dégradé : ils disent que la rangée continue au-delà.
+    if scroll > 0.0 {
+        fondu(&clipped, track, true);
+    }
+    if scroll < max_scroll {
+        fondu(&clipped, track, false);
+    }
+
     // Zone vide de la rangée : glisser déplace la fenêtre, double-clic
     // l'agrandit — le rôle de la barre de titre qui n'existe plus.
-    let drag_from = (x + 2.0 + height).max(strip.left());
+    let drag_from = (plus_rect.right() + 2.0).max(strip.left());
     let drag_rect = Rect::from_min_max(pos2(drag_from, strip.top()), strip.max);
     if drag_rect.width() > 8.0 {
         let drag = ui.interact(
@@ -309,6 +364,25 @@ fn tab_strip(
     }
 
     meta(state, painter, strip);
+}
+
+/// Voile en dégradé sur un bord de la rangée d'onglets : opaque au bord,
+/// transparent vers l'intérieur. Fait de quelques bandes — le rendu reste
+/// monochrome et ne demande pas de maillage.
+fn fondu(painter: &Painter, track: Rect, gauche: bool) {
+    const BANDES: usize = 6;
+    const LARGEUR: f32 = 16.0;
+    let w = LARGEUR / BANDES as f32;
+    for i in 0..BANDES {
+        let alpha = (205.0 * (1.0 - i as f32 / BANDES as f32)) as u8;
+        let x = if gauche {
+            track.left() + i as f32 * w
+        } else {
+            track.right() - (i as f32 + 1.0) * w
+        };
+        let bande = Rect::from_min_size(pos2(x, track.top()), vec2(w, track.height()));
+        painter.rect_filled(bande, 0, Color32::from_rgba_unmultiplied(0, 0, 0, alpha));
+    }
 }
 
 /// Rappel discret, en monospace, de l'état du bloqueur et du moteur.

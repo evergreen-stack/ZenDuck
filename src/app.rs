@@ -236,6 +236,11 @@ pub struct AppState {
     /// Vrai quand un raccourci demande le focus sur la barre d'adresse.
     pub focus_address: Cell<bool>,
     pub menu_open: Cell<bool>,
+    /// Décalage horizontal de la rangée d'onglets, en points.
+    pub tab_scroll: Cell<f32>,
+    /// Vrai quand l'onglet actif doit être ramené dans la partie visible
+    /// (ouverture, fermeture, changement d'onglet).
+    pub reveal_tab: Cell<bool>,
     title_shown: RefCell<String>,
     waker: Waker,
     /// Le contexte OpenGL de la surface, gardé pour les diagnostics.
@@ -419,12 +424,19 @@ impl AppState {
     pub fn apply_actions(self: &Rc<Self>, actions: Vec<UiAction>) {
         for action in actions {
             match action {
-                UiAction::NewTab => self.new_tab(HOME_URL),
-                UiAction::CloseTab(i) => self.close_tab(i),
+                UiAction::NewTab => {
+                    self.new_tab(HOME_URL);
+                    self.reveal_tab.set(true);
+                }
+                UiAction::CloseTab(i) => {
+                    self.close_tab(i);
+                    self.reveal_tab.set(true);
+                }
                 UiAction::SelectTab(i) => {
                     let count = self.tabs.borrow().len();
                     if i < count {
                         *self.active.borrow_mut() = i;
+                        self.reveal_tab.set(true);
                         self.sync_focus();
                         self.demander_redessin();
                     }
@@ -595,6 +607,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 blocked,
                 focus_address: Cell::new(false),
                 menu_open: Cell::new(false),
+                tab_scroll: Cell::new(0.0),
+                reveal_tab: Cell::new(false),
                 title_shown: RefCell::new(String::new()),
                 waker: waker.clone(),
                 gl,
@@ -731,13 +745,18 @@ impl ApplicationHandler<WakerEvent> for App {
                 let Some((cursor_x, cursor_y)) = *state.last_cursor.borrow() else {
                     return;
                 };
+                let chrome = *state.chrome_height.borrow();
+                // La molette au-dessus du chrome appartient au chrome : elle
+                // fait défiler la rangée d'onglets, pas la page.
+                if cursor_y < chrome as f64 {
+                    return;
+                }
                 let (delta_x, delta_y, mode) = match delta {
                     MouseScrollDelta::LineDelta(dx, dy) => {
                         ((dx * 76.0) as f64, (dy * 76.0) as f64, WheelMode::DeltaLine)
                     }
                     MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
                 };
-                let chrome = *state.chrome_height.borrow();
                 let point = DevicePoint::new(cursor_x as f32, (cursor_y - chrome as f64) as f32);
                 let active = *state.active.borrow();
                 if let Some(tab) = state.tabs.borrow().get(active) {
