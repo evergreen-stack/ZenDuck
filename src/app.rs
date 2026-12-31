@@ -241,6 +241,8 @@ pub struct AppState {
     /// Vrai quand l'onglet actif doit être ramené dans la partie visible
     /// (ouverture, fermeture, changement d'onglet).
     pub reveal_tab: Cell<bool>,
+    /// Diagnostic : `ZENDUCK_TRACE=1` journalise entrées et actions.
+    pub trace: RefCell<bool>,
     title_shown: RefCell<String>,
     waker: Waker,
     /// Le contexte OpenGL de la surface, gardé pour les diagnostics.
@@ -423,6 +425,9 @@ impl AppState {
 
     pub fn apply_actions(self: &Rc<Self>, actions: Vec<UiAction>) {
         for action in actions {
+            if *self.trace.borrow() {
+                log::debug!("action {action:?}");
+            }
             match action {
                 UiAction::NewTab => {
                     self.new_tab(HOME_URL);
@@ -609,6 +614,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 menu_open: Cell::new(false),
                 tab_scroll: Cell::new(0.0),
                 reveal_tab: Cell::new(false),
+                trace: RefCell::new(std::env::var("ZENDUCK_TRACE").is_ok()),
                 title_shown: RefCell::new(String::new()),
                 waker: waker.clone(),
                 gl,
@@ -683,6 +689,11 @@ impl ApplicationHandler<WakerEvent> for App {
         // et le chrome ne réagissait qu'au prochain événement de Servo.
         if response.repaint {
             state.demander_redessin();
+        }
+        if *state.trace.borrow() {
+            if let WindowEvent::MouseInput { state: pressed, .. } = &event {
+                log::debug!("appui {pressed:?} pointeur={:?}", state.last_cursor.borrow());
+            }
         }
         if matches!(
             event,
@@ -775,6 +786,9 @@ impl ApplicationHandler<WakerEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } if !response.consumed => {
                 *state.last_cursor.borrow_mut() = Some((position.x, position.y));
+                if *state.trace.borrow() {
+                    log::debug!("survol {position:?} consomme={}", response.consumed);
+                }
                 let chrome = *state.chrome_height.borrow();
                 if position.y < chrome as f64 {
                     return;

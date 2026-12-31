@@ -44,6 +44,7 @@ const TEXT2: Color32 = Color32::from_rgb(163, 163, 171);
 const TEXT3: Color32 = Color32::from_rgb(99, 99, 108);
 const OFF: Color32 = Color32::from_rgb(58, 58, 64);
 
+#[derive(Debug)]
 pub enum UiAction {
     NewTab,
     CloseTab(usize),
