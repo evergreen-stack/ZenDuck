@@ -301,6 +301,9 @@ pub struct AppState {
     ui_change: Cell<bool>,
     /// Horloge d'images partagée avec le moteur.
     cadence: Rc<Cadence>,
+    /// Compteurs de diagnostic (appels par seconde de chaque chemin).
+    compteurs: [Cell<u64>; 4],
+    dernier_compte: Cell<std::time::Instant>,
     /// Dernière activité (entrée, navigation, redimensionnement).
     derniere_activite: Cell<std::time::Instant>,
 }
@@ -339,6 +342,27 @@ impl AppState {
             .and_then(|date| intervalle.checked_sub(date.elapsed()))
     }
 
+    /// Compte un appel de la boucle et publie la cadence toutes les cinq
+    /// secondes : fenêtre, réveil, attente, peinture.
+    pub fn compter(&self, quoi: usize) {
+        self.compteurs[quoi].set(self.compteurs[quoi].get() + 1);
+        let ecoule = self.dernier_compte.get().elapsed();
+        if ecoule.as_secs() >= 5 {
+            self.dernier_compte.set(std::time::Instant::now());
+            let n: Vec<u64> = self.compteurs.iter().map(|c| c.get()).collect();
+            for c in &self.compteurs {
+                c.set(0);
+            }
+            log::info!(
+                "par seconde : evenements {:.0}, reveils {:.0}, attentes {:.0}, images {:.0}",
+                n[0] as f64 / ecoule.as_secs_f64(),
+                n[1] as f64 / ecoule.as_secs_f64(),
+                n[2] as f64 / ecoule.as_secs_f64(),
+                n[3] as f64 / ecoule.as_secs_f64()
+            );
+        }
+    }
+
     pub fn demander_redessin(&self) {
         self.ui_change.set(true);
         self.besoin.set(true);
@@ -355,6 +379,7 @@ impl AppState {
         self.besoin.set(false);
         self.image_due.set(false);
         self.derniere_image.set(Some(std::time::Instant::now()));
+        self.compter(3);
         {
             let tabs = self.tabs.borrow();
             let active = *self.active.borrow();
@@ -655,6 +680,8 @@ impl ApplicationHandler<WakerEvent> for App {
                 derniere_image: Cell::new(None),
                 ui_change: Cell::new(true),
                 cadence,
+                compteurs: [Cell::new(0), Cell::new(0), Cell::new(0), Cell::new(0)],
+                dernier_compte: Cell::new(std::time::Instant::now()),
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
@@ -666,6 +693,7 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Self::Running(state) = self {
+            state.compter(2);
             if state.image_due.get() || state.besoin.get() {
                 match state.attente_image() {
                     // Trop tôt : on redonne la main jusqu'à l'échéance.
@@ -688,6 +716,7 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
+            state.compter(1);
             state.servo.spin_event_loop();
             // `about_to_wait` n'est pas appelé tant que des réveils du moteur
             // sont en attente : on dessine donc aussi ici, avec le même plafond.
@@ -711,6 +740,7 @@ impl ApplicationHandler<WakerEvent> for App {
         let Self::Running(state) = self else {
             return;
         };
+        state.compter(0);
         let response = state
             .egui
             .borrow_mut()
