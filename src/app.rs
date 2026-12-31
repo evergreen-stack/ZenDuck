@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use egui_glow::glow::HasContext;
 use egui_glow::{glow, EguiGlow};
@@ -38,6 +39,52 @@ pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_mill
 
 /// Durée pendant laquelle une entrée garde la cadence pleine.
 const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Horloge d'images fournie à Servo. Sans régulateur, le moteur redemande une
+/// image dès qu'il a fini de peindre : la boucle tournait à près de 900 images
+/// par seconde sur une page immobile et saturait un cœur. C'est cette horloge
+/// qui décide quand commence l'image suivante, et donc la charge.
+struct Cadence {
+    attentes: Arc<Mutex<Vec<Box<dyn Fn() + Send + 'static>>>>,
+    intervalle: Arc<AtomicU64>,
+}
+
+impl Cadence {
+    fn new() -> Self {
+        let attentes: Arc<Mutex<Vec<Box<dyn Fn() + Send + 'static>>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let intervalle = Arc::new(AtomicU64::new(INTERVALLE_IMAGE.as_millis() as u64));
+        let attentes_thread = attentes.clone();
+        let intervalle_thread = intervalle.clone();
+        std::thread::spawn(move || loop {
+            let millis = intervalle_thread.load(Ordering::Relaxed).max(1);
+            std::thread::sleep(std::time::Duration::from_millis(millis));
+            let callbacks: Vec<Box<dyn Fn() + Send + 'static>> = {
+                let mut attentes = attentes_thread.lock().expect("horloge d'images");
+                std::mem::take(&mut *attentes)
+            };
+            for callback in callbacks {
+                callback();
+            }
+        });
+        Self {
+            attentes,
+            intervalle,
+        }
+    }
+
+    fn regler(&self, intervalle: std::time::Duration) {
+        self.intervalle
+            .store(intervalle.as_millis().max(1) as u64, Ordering::Relaxed);
+    }
+}
+
+impl servo::RefreshDriver for Cadence {
+    fn observe_next_frame(&self, callback: Box<dyn Fn() + Send + 'static>) {
+        let mut attentes = self.attentes.lock().expect("horloge d'images");
+        attentes.push(callback);
+    }
+}
 
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
@@ -252,6 +299,8 @@ pub struct AppState {
     derniere_image: Cell<Option<std::time::Instant>>,
     /// L'interface a changé : il faut la remettre en page avant de la dessiner.
     ui_change: Cell<bool>,
+    /// Horloge d'images partagée avec le moteur.
+    cadence: Rc<Cadence>,
     /// Dernière activité (entrée, navigation, redimensionnement).
     derniere_activite: Cell<std::time::Instant>,
 }
@@ -284,6 +333,7 @@ impl AppState {
         } else {
             INTERVALLE_REPOS
         };
+        self.cadence.regler(intervalle);
         self.derniere_image
             .get()
             .and_then(|date| intervalle.checked_sub(date.elapsed()))
@@ -536,9 +586,15 @@ impl ApplicationHandler<WakerEvent> for App {
                 .expect("window");
             let window_handle = window.window_handle().expect("window handle");
 
+            let cadence = Rc::new(Cadence::new());
             let rendering_context = Rc::new(
-                WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
-                    .expect("rendering context"),
+                WindowRenderingContext::new_with_refresh_driver(
+                    display_handle,
+                    window_handle,
+                    window.inner_size(),
+                    cadence.clone(),
+                )
+                .expect("rendering context"),
             );
             let _ = rendering_context.make_current();
 
@@ -598,6 +654,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 image_due: Rc::new(Cell::new(false)),
                 derniere_image: Cell::new(None),
                 ui_change: Cell::new(true),
+                cadence,
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
