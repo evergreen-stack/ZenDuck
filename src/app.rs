@@ -30,6 +30,14 @@ use crate::ui::{self, UiAction};
 /// la boucle tournait à près de 900 images par seconde sur une page immobile.
 pub const INTERVALLE_IMAGE: std::time::Duration = std::time::Duration::from_millis(16);
 
+/// Cadence de repos : passé une seconde sans entrée ni chargement, le moteur
+/// redemande encore une image soixante fois par seconde alors que rien ne
+/// bouge. On descend à vingt images par seconde pour ne pas chauffer pour rien.
+pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Durée pendant laquelle une entrée garde la cadence pleine.
+const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 
@@ -243,6 +251,8 @@ pub struct AppState {
     derniere_entree: Cell<Option<std::time::Instant>>,
     /// Date de la dernière image, pour mesurer la cadence.
     derniere_image: Cell<Option<std::time::Instant>>,
+    /// Dernière activité (entrée, navigation, redimensionnement).
+    derniere_activite: Cell<std::time::Instant>,
 }
 
 impl AppState {
@@ -253,6 +263,7 @@ impl AppState {
     /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
     pub fn entree_recue(&self) {
         self.derniere_entree.set(Some(std::time::Instant::now()));
+        self.derniere_activite.set(std::time::Instant::now());
         // Une entrée passe devant le plafond : l'image qui la reflète ne doit
         // pas attendre le prochain créneau.
         self.derniere_image.set(None);
@@ -261,12 +272,20 @@ impl AppState {
     /// Délai à respecter avant de dessiner, si la dernière image est trop
     /// récente.
     pub fn attente_image(&self) -> Option<std::time::Duration> {
+        let en_cours = self.tabs.borrow().iter().any(|tab| tab.state.loading.get());
+        let actif = en_cours || self.derniere_activite.get().elapsed() < DUREE_ACTIVITE;
+        let intervalle = if actif {
+            INTERVALLE_IMAGE
+        } else {
+            INTERVALLE_REPOS
+        };
         self.derniere_image
             .get()
-            .and_then(|date| INTERVALLE_IMAGE.checked_sub(date.elapsed()))
+            .and_then(|date| intervalle.checked_sub(date.elapsed()))
     }
 
     pub fn demander_redessin(&self) {
+        self.derniere_activite.set(std::time::Instant::now());
         self.besoin.set(true);
         self.window.request_redraw();
     }
@@ -578,6 +597,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 image_due: Rc::new(Cell::new(false)),
                 derniere_entree: Cell::new(None),
                 derniere_image: Cell::new(None),
+                derniere_activite: Cell::new(std::time::Instant::now()),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
             let start = start_url.clone().unwrap_or_else(|| HOME_URL.to_string());
