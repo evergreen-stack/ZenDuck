@@ -39,6 +39,10 @@ pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_mill
 /// Durée pendant laquelle une entrée garde la cadence pleine.
 const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Taille maximale, en pixels, qu'on accepte de donner au moteur : au-delà,
+/// webrender panique (« Attempting to create a … window »).
+const TAILLE_MAX: u32 = 16_384;
+
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 
@@ -353,6 +357,13 @@ impl AppState {
     /// Donne sa taille au moteur, seulement si elle a changé.
     pub fn ajuster_taille(&self) {
         let taille = self.content_size();
+        // Une fenêtre réduite rapporte des tailles aberrantes (Windows nous a
+        // déjà donné 65432 pixels de haut) : webrender panique au-delà de
+        // quelques milliers de pixels, on n'envoie donc rien de tel.
+        let hauteur = self.window.inner_size().height;
+        if !(2..=TAILLE_MAX).contains(&hauteur) {
+            return;
+        }
         if self.derniere_taille.get() == Some(taille) {
             return;
         }
@@ -367,7 +378,7 @@ impl AppState {
         let size = self.window.inner_size();
         let chrome = *self.chrome_height.borrow();
         let height = (size.height as f32 - chrome).max(1.0) as u32;
-        PhysicalSize::new(size.width, height)
+        PhysicalSize::new(size.width.clamp(1, TAILLE_MAX), height.clamp(1, TAILLE_MAX))
     }
 
     pub fn new_tab(self: &Rc<Self>, location: &str) {
