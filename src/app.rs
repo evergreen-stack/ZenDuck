@@ -309,9 +309,17 @@ impl AppState {
         if let Some(precedente) = self.derniere_image.replace(Some(maintenant)) {
             static COMPTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = COMPTE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            if n % 120 == 0 {
+            if n % 20 == 0 {
                 let ecart = maintenant.duration_since(precedente).as_secs_f64();
-                log::info!("cadence : {:.1} images/s", 1.0 / ecart.max(0.001));
+                log::info!(
+                    "cadence : {:.1} images/s (ecart {:.0} ms, chargement {})",
+                    1.0 / ecart.max(0.001),
+                    ecart * 1000.0,
+                    self.tabs
+                        .borrow()
+                        .iter()
+                        .any(|tab| tab.state.loading.get())
+                );
             }
         }
         {
