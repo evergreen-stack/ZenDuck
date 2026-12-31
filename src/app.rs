@@ -253,6 +253,9 @@ impl AppState {
     /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
     pub fn entree_recue(&self) {
         self.derniere_entree.set(Some(std::time::Instant::now()));
+        // Une entrée passe devant le plafond : l'image qui la reflète ne doit
+        // pas attendre le prochain créneau.
+        self.derniere_image.set(None);
     }
 
     /// Délai à respecter avant de dessiner, si la dernière image est trop
@@ -681,9 +684,16 @@ impl ApplicationHandler<WakerEvent> for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
-                state.peindre();
-                if state.quit.get() {
-                    event_loop.exit();
+                match state.attente_image() {
+                    Some(delai) => event_loop.set_control_flow(ControlFlow::WaitUntil(
+                        std::time::Instant::now() + delai,
+                    )),
+                    None => {
+                        state.peindre();
+                        if state.quit.get() {
+                            event_loop.exit();
+                        }
+                    }
                 }
             }
             WindowEvent::Resized(_) => {
