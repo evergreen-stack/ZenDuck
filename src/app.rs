@@ -260,6 +260,11 @@ impl AppState {
     /// message de redessin demandé par winit reste au fond de la file, car le
     /// moteur réveille la boucle sans interruption. La boucle d'événements
     /// appelle donc `peindre` elle-même dès qu'une image est due.
+    /// Note une activité qui mérite la pleine cadence (entrée, navigation).
+    pub fn activite(&self) {
+        self.derniere_activite.set(std::time::Instant::now());
+    }
+
     /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
     pub fn entree_recue(&self) {
         self.derniere_entree.set(Some(std::time::Instant::now()));
@@ -285,7 +290,6 @@ impl AppState {
     }
 
     pub fn demander_redessin(&self) {
-        self.derniere_activite.set(std::time::Instant::now());
         self.besoin.set(true);
         self.window.request_redraw();
     }
@@ -392,6 +396,7 @@ impl AppState {
         let last = self.tabs.borrow().len() - 1;
         *self.active.borrow_mut() = last;
         self.sync_focus();
+        self.activite();
         self.demander_redessin();
     }
 
@@ -435,6 +440,7 @@ impl AppState {
                     }
                 }
                 UiAction::Navigate(location) => {
+                    self.activite();
                     let url = parse_location(&location);
                     let active = *self.active.borrow();
                     let mut tabs = self.tabs.borrow_mut();
@@ -444,6 +450,7 @@ impl AppState {
                     }
                 }
                 UiAction::Back => {
+                    self.activite();
                     self.with_active_tab(|tab| {
                         if tab.webview.can_go_back() {
                             tab.webview.go_back(1);
@@ -451,6 +458,7 @@ impl AppState {
                     });
                 }
                 UiAction::Forward => {
+                    self.activite();
                     self.with_active_tab(|tab| {
                         if tab.webview.can_go_forward() {
                             tab.webview.go_forward(1);
@@ -458,6 +466,7 @@ impl AppState {
                     });
                 }
                 UiAction::Reload => {
+                    self.activite();
                     self.with_active_tab(|tab| tab.webview.reload());
                 }
                 UiAction::Zoom(delta) => {
