@@ -605,10 +605,19 @@ impl ApplicationHandler<WakerEvent> for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: WakerEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
             state.servo.spin_event_loop();
-            // La peinture est faite par `about_to_wait`, qui régule la cadence.
+            // `about_to_wait` n'est pas appelé tant que des réveils du moteur
+            // sont en attente : on dessine donc aussi ici, avec le même plafond.
+            if state.image_due.get() || state.besoin.get() {
+                match state.attente_image() {
+                    Some(delai) => event_loop.set_control_flow(ControlFlow::WaitUntil(
+                        std::time::Instant::now() + delai,
+                    )),
+                    None => state.peindre(),
+                }
+            }
         }
     }
 
