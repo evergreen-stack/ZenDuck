@@ -299,6 +299,9 @@ pub struct AppState {
     derniere_image: Cell<Option<std::time::Instant>>,
     /// Horloge d'images partagée avec le moteur.
     cadence: Rc<Cadence>,
+    /// Dernière taille donnée au moteur : redimensionner la surface à chaque
+    /// image déclenchait un événement de redimensionnement, donc une image…
+    derniere_taille: Cell<Option<PhysicalSize<u32>>>,
     /// Dernière activité (entrée, navigation, redimensionnement).
     derniere_activite: Cell<std::time::Instant>,
 }
@@ -385,16 +388,22 @@ impl AppState {
         self.rendering_context.present();
         // Le redimensionnement se fait pour la trame suivante : la taille du
         // chrome n'est connue qu'après la mise en page d'egui.
-        let size = self.content_size();
-        {
-            let tabs = self.tabs.borrow();
-            let active = *self.active.borrow();
-            if let Some(tab) = tabs.get(active) {
-                tab.webview.resize(size);
-            }
-        }
+        self.ajuster_taille();
         self.update_window_title();
         self.peinture.set(false);
+    }
+
+    /// Donne sa taille au moteur, seulement si elle a changé.
+    pub fn ajuster_taille(&self) {
+        let taille = self.content_size();
+        if self.derniere_taille.get() == Some(taille) {
+            return;
+        }
+        self.derniere_taille.set(Some(taille));
+        let active = *self.active.borrow();
+        if let Some(tab) = self.tabs.borrow().get(active) {
+            tab.webview.resize(taille);
+        }
     }
 
     pub fn content_size(&self) -> PhysicalSize<u32> {
@@ -417,6 +426,7 @@ impl AppState {
             }))
             .build();
         webview.resize(self.content_size());
+        self.derniere_taille.set(Some(self.content_size()));
         webview.set_focused(true);
         self.tabs.borrow_mut().push(Tab {
             webview,
@@ -650,6 +660,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 image_due: Rc::new(Cell::new(false)),
                 derniere_image: Cell::new(None),
                 cadence,
+                derniere_taille: Cell::new(None),
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
             // `--url` décide de la page de départ ; à défaut, l'accueil.
@@ -770,14 +781,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
             }
             WindowEvent::Resized(_) => {
-                let size = state.content_size();
-                {
-                    let tabs = state.tabs.borrow();
-                    let active = *state.active.borrow();
-                    if let Some(tab) = tabs.get(active) {
-                        tab.webview.resize(size);
-                    }
-                }
+                state.ajuster_taille();
                 state.demander_redessin();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
