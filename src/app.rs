@@ -247,9 +247,7 @@ pub struct AppState {
     besoin: Cell<bool>,
     /// Une image neuve attend d'être dessinée (annoncée par le moteur).
     image_due: Rc<Cell<bool>>,
-    /// Dernière entrée reçue, pour mesurer le délai jusqu'à l'image.
-    derniere_entree: Cell<Option<std::time::Instant>>,
-    /// Date de la dernière image, pour mesurer la cadence.
+    /// Date de la dernière image, pour respecter l’intervalle minimal.
     derniere_image: Cell<Option<std::time::Instant>>,
     /// Dernière activité (entrée, navigation, redimensionnement).
     derniere_activite: Cell<std::time::Instant>,
@@ -267,7 +265,6 @@ impl AppState {
 
     /// Note qu'une entrée utilisateur vient d'arriver (mesure du délai).
     pub fn entree_recue(&self) {
-        self.derniere_entree.set(Some(std::time::Instant::now()));
         self.derniere_activite.set(std::time::Instant::now());
         // Une entrée passe devant le plafond : l'image qui la reflète ne doit
         // pas attendre le prochain créneau.
@@ -303,29 +300,7 @@ impl AppState {
         self.peinture.set(true);
         self.besoin.set(false);
         self.image_due.set(false);
-        let maintenant = std::time::Instant::now();
-        if let Some(entree) = self.derniere_entree.take() {
-            log::info!(
-                "image {:.0} ms après l'entrée",
-                maintenant.duration_since(entree).as_secs_f64() * 1000.0
-            );
-        }
-        if let Some(precedente) = self.derniere_image.replace(Some(maintenant)) {
-            static COMPTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = COMPTE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            if n % 20 == 0 {
-                let ecart = maintenant.duration_since(precedente).as_secs_f64();
-                log::info!(
-                    "cadence : {:.1} images/s (ecart {:.0} ms, chargement {})",
-                    1.0 / ecart.max(0.001),
-                    ecart * 1000.0,
-                    self.tabs
-                        .borrow()
-                        .iter()
-                        .any(|tab| tab.state.loading.get())
-                );
-            }
-        }
+        self.derniere_image.set(Some(std::time::Instant::now()));
         {
             let tabs = self.tabs.borrow();
             let active = *self.active.borrow();
@@ -612,7 +587,6 @@ impl ApplicationHandler<WakerEvent> for App {
                 peinture: Cell::new(false),
                 besoin: Cell::new(false),
                 image_due: Rc::new(Cell::new(false)),
-                derniere_entree: Cell::new(None),
                 derniere_image: Cell::new(None),
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
