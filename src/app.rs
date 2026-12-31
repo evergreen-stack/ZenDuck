@@ -692,7 +692,10 @@ impl ApplicationHandler<WakerEvent> for App {
         }
         if *state.trace.borrow() {
             if let WindowEvent::MouseInput { state: pressed, .. } = &event {
-                log::debug!("appui {pressed:?} pointeur={:?}", state.last_cursor.borrow());
+                log::debug!(
+                    "appui {pressed:?} pointeur={:?}",
+                    state.last_cursor.borrow()
+                );
             }
         }
         if matches!(
