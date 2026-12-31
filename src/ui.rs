@@ -183,11 +183,15 @@ fn tab_strip(
     let tabs = state.tabs.borrow();
     let count = tabs.len();
 
-    let usable = (strip.width() - 8.0 - BTN - META_W).max(80.0);
+    // La partie défilante réserve la marge gauche, le bouton « + » et son
+    // écart, la méta à droite : les onglets ne peuvent pas empiéter dessus.
+    let usable = (strip.width() - 8.0 - BTN - META_W - 6.0).max(80.0);
+    // Chaque onglet occupe `tab_w` plus deux points de gouttière : sans les
+    // déduire ici, la rangée déborderait déjà de deux points par onglet.
     let tab_w = if count == 0 {
         TAB_W
     } else {
-        (usable / count as f32).clamp(TAB_MIN_W, TAB_W)
+        (usable / count as f32 - 2.0).clamp(TAB_MIN_W, TAB_W)
     };
     let top = strip.top() + 4.0;
     let height = TAB_H - 8.0;
@@ -322,24 +326,22 @@ fn tab_strip(
 
     // « + » : il suit les onglets tant qu'ils tiennent, puis reste collé au bord
     // droit de la partie visible — la rangée défile sous lui.
-    let plus_x = track.left() + (total - scroll).min(track.width()) + 2.0;
+    let plus_x = track.left() + (total - scroll).min(track.width()) + 4.0;
     let plus_rect = Rect::from_min_size(pos2(plus_x, top), vec2(height, height));
-    if plus_rect.right() < strip.right() - META_W {
-        let plus = ui.interact(plus_rect, ui.scope_id().with("tab-new"), Sense::click());
-        if plus.hovered() {
-            painter.rect_filled(plus_rect, RADIUS, SURFACE);
-        }
-        icon_plus(
-            painter,
-            plus_rect.center(),
-            11.0,
-            if plus.hovered() { TEXT } else { TEXT2 },
-        );
-        if plus.clicked() {
-            actions.push(UiAction::NewTab);
-        }
-        plus.on_hover_text("Nouvel onglet (Ctrl+T)");
+    let plus = ui.interact(plus_rect, ui.scope_id().with("tab-new"), Sense::click());
+    if plus.hovered() {
+        painter.rect_filled(plus_rect, RADIUS, SURFACE);
     }
+    icon_plus(
+        painter,
+        plus_rect.center(),
+        11.0,
+        if plus.hovered() { TEXT } else { TEXT2 },
+    );
+    if plus.clicked() {
+        actions.push(UiAction::NewTab);
+    }
+    plus.on_hover_text("Nouvel onglet (Ctrl+T)");
 
     // Bords en dégradé : ils disent que la rangée continue au-delà.
     if scroll > 0.0 {
