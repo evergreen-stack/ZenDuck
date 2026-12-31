@@ -366,7 +366,9 @@ impl AppState {
     pub fn demander_redessin(&self) {
         self.ui_change.set(true);
         self.besoin.set(true);
-        self.window.request_redraw();
+        // Pas de `request_redraw` : la peinture est faite par la boucle. Sous
+        // Windows cet appel génère un `WM_PAINT` par demande, et la boucle se
+        // réveillait des dizaines de milliers de fois par seconde.
     }
 
     /// Dessine une image : la page, puis l'interface par-dessus, puis
