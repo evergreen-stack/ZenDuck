@@ -198,7 +198,9 @@ fn tab_strip(
     let max_scroll = (total - track.width()).max(0.0);
 
     // Molette au-dessus de la rangée : elle la fait défiler au lieu de la page.
-    let survole = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| track.contains(p));
+    let survole = ui
+        .input(|i| i.pointer.latest_pos())
+        .is_some_and(|p| track.contains(p));
     if survole {
         let delta = ui.input(|i| i.raw_scroll_delta);
         let pas = if delta.x.abs() > delta.y.abs() {
@@ -207,7 +209,9 @@ fn tab_strip(
             delta.y
         };
         if pas != 0.0 {
-            state.tab_scroll.set((state.tab_scroll.get() - pas).clamp(0.0, max_scroll));
+            state
+                .tab_scroll
+                .set((state.tab_scroll.get() - pas).clamp(0.0, max_scroll));
         }
     }
 
