@@ -44,22 +44,26 @@ const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
 /// image dès qu'il a fini de peindre : la boucle tournait à près de 900 images
 /// par seconde sur une page immobile et saturait un cœur. C'est cette horloge
 /// qui décide quand commence l'image suivante, et donc la charge.
+/// Ce qu'un observateur d'image enregistre auprès de l'horloge.
+type Attente = Box<dyn Fn() + Send + 'static>;
+/// File d'attente partagée entre l'horloge et son fil de battement.
+type Attentes = Arc<Mutex<Vec<Attente>>>;
+
 struct Cadence {
-    attentes: Arc<Mutex<Vec<Box<dyn Fn() + Send + 'static>>>>,
+    attentes: Attentes,
     intervalle: Arc<AtomicU64>,
 }
 
 impl Cadence {
     fn new() -> Self {
-        let attentes: Arc<Mutex<Vec<Box<dyn Fn() + Send + 'static>>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        let attentes: Attentes = Arc::new(Mutex::new(Vec::new()));
         let intervalle = Arc::new(AtomicU64::new(INTERVALLE_IMAGE.as_millis() as u64));
         let attentes_thread = attentes.clone();
         let intervalle_thread = intervalle.clone();
         std::thread::spawn(move || loop {
             let millis = intervalle_thread.load(Ordering::Relaxed).max(1);
             std::thread::sleep(std::time::Duration::from_millis(millis));
-            let callbacks: Vec<Box<dyn Fn() + Send + 'static>> = {
+            let callbacks: Vec<Attente> = {
                 let mut attentes = attentes_thread.lock().expect("horloge d'images");
                 std::mem::take(&mut *attentes)
             };
@@ -80,7 +84,7 @@ impl Cadence {
 }
 
 impl servo::RefreshDriver for Cadence {
-    fn observe_next_frame(&self, callback: Box<dyn Fn() + Send + 'static>) {
+    fn observe_next_frame(&self, callback: Attente) {
         let mut attentes = self.attentes.lock().expect("horloge d'images");
         attentes.push(callback);
     }
@@ -767,19 +771,16 @@ impl ApplicationHandler<WakerEvent> for App {
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::RedrawRequested => {
-                match state.attente_image() {
-                    Some(delai) => event_loop.set_control_flow(ControlFlow::WaitUntil(
-                        std::time::Instant::now() + delai,
-                    )),
-                    None => {
-                        state.peindre();
-                        if state.quit.get() {
-                            event_loop.exit();
-                        }
+            WindowEvent::RedrawRequested => match state.attente_image() {
+                Some(delai) => event_loop
+                    .set_control_flow(ControlFlow::WaitUntil(std::time::Instant::now() + delai)),
+                None => {
+                    state.peindre();
+                    if state.quit.get() {
+                        event_loop.exit();
                     }
                 }
-            }
+            },
             WindowEvent::Resized(_) => {
                 state.ajuster_taille();
                 state.demander_redessin();
