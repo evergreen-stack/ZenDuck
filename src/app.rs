@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use egui_glow::glow::HasContext;
 use egui_glow::{glow, EguiGlow};
@@ -39,56 +38,6 @@ pub const INTERVALLE_REPOS: std::time::Duration = std::time::Duration::from_mill
 
 /// Durée pendant laquelle une entrée garde la cadence pleine.
 const DUREE_ACTIVITE: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// Horloge d'images fournie à Servo. Sans régulateur, le moteur redemande une
-/// image dès qu'il a fini de peindre : la boucle tournait à près de 900 images
-/// par seconde sur une page immobile et saturait un cœur. C'est cette horloge
-/// qui décide quand commence l'image suivante, et donc la charge.
-/// Ce qu'un observateur d'image enregistre auprès de l'horloge.
-type Attente = Box<dyn Fn() + Send + 'static>;
-/// File d'attente partagée entre l'horloge et son fil de battement.
-type Attentes = Arc<Mutex<Vec<Attente>>>;
-
-struct Cadence {
-    attentes: Attentes,
-    intervalle: Arc<AtomicU64>,
-}
-
-impl Cadence {
-    fn new() -> Self {
-        let attentes: Attentes = Arc::new(Mutex::new(Vec::new()));
-        let intervalle = Arc::new(AtomicU64::new(INTERVALLE_IMAGE.as_millis() as u64));
-        let attentes_thread = attentes.clone();
-        let intervalle_thread = intervalle.clone();
-        std::thread::spawn(move || loop {
-            let millis = intervalle_thread.load(Ordering::Relaxed).max(1);
-            std::thread::sleep(std::time::Duration::from_millis(millis));
-            let callbacks: Vec<Attente> = {
-                let mut attentes = attentes_thread.lock().expect("horloge d'images");
-                std::mem::take(&mut *attentes)
-            };
-            for callback in callbacks {
-                callback();
-            }
-        });
-        Self {
-            attentes,
-            intervalle,
-        }
-    }
-
-    fn regler(&self, intervalle: std::time::Duration) {
-        self.intervalle
-            .store(intervalle.as_millis().max(1) as u64, Ordering::Relaxed);
-    }
-}
-
-impl servo::RefreshDriver for Cadence {
-    fn observe_next_frame(&self, callback: Attente) {
-        let mut attentes = self.attentes.lock().expect("horloge d'images");
-        attentes.push(callback);
-    }
-}
 
 pub const HOME_URL: &str = "https://duckduckgo.com/";
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
@@ -301,8 +250,6 @@ pub struct AppState {
     image_due: Rc<Cell<bool>>,
     /// Date de la dernière image, pour respecter l’intervalle minimal.
     derniere_image: Cell<Option<std::time::Instant>>,
-    /// Horloge d'images partagée avec le moteur.
-    cadence: Rc<Cadence>,
     /// Dernière taille donnée au moteur : redimensionner la surface à chaque
     /// image déclenchait un événement de redimensionnement, donc une image…
     derniere_taille: Cell<Option<PhysicalSize<u32>>>,
@@ -338,7 +285,6 @@ impl AppState {
         } else {
             INTERVALLE_REPOS
         };
-        self.cadence.regler(intervalle);
         self.derniere_image
             .get()
             .and_then(|date| intervalle.checked_sub(date.elapsed()))
@@ -596,15 +542,9 @@ impl ApplicationHandler<WakerEvent> for App {
                 .expect("window");
             let window_handle = window.window_handle().expect("window handle");
 
-            let cadence = Rc::new(Cadence::new());
             let rendering_context = Rc::new(
-                WindowRenderingContext::new_with_refresh_driver(
-                    display_handle,
-                    window_handle,
-                    window.inner_size(),
-                    cadence.clone(),
-                )
-                .expect("rendering context"),
+                WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
+                    .expect("rendering context"),
             );
             let _ = rendering_context.make_current();
 
@@ -663,7 +603,6 @@ impl ApplicationHandler<WakerEvent> for App {
                 besoin: Cell::new(false),
                 image_due: Rc::new(Cell::new(false)),
                 derniere_image: Cell::new(None),
-                cadence,
                 derniere_taille: Cell::new(None),
                 derniere_activite: Cell::new(std::time::Instant::now()),
             });
